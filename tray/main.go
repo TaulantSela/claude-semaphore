@@ -99,7 +99,7 @@ func (t *tracker) refresh(now time.Time) {
 	live, dead := readRegistry(registryDir, pidAlive)
 	ss, gone := buildSessions(hooks, live, dead, pidAlive, t.acked, now)
 	for _, id := range gone {
-		for _, suffix := range []string{"", ".pending", ".meta"} {
+		for _, suffix := range []string{"", ".pending", ".meta", ".asked"} {
 			_ = os.Remove(filepath.Join(stateDir, id+suffix))
 		}
 		delete(t.acked, id)

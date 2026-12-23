@@ -10,7 +10,8 @@ package main
 //     Notification hooks. It is undocumented, so it is only an overlay: an
 //     entry we cannot parse, or a status we do not know, falls back to (2).
 //  2. The plugin's hook files, ~/.claude/semaphore/<session_id> (one state word)
-//     with a <session_id>.meta sidecar holding the Claude Code pid and cwd.
+//     with a <session_id>.meta sidecar holding the agent's pid and cwd. Codex
+//     sessions, which have no registry, are described by these alone.
 //
 // Display priority across sessions: red > fresh green > orange > idle. Green is
 // "fresh" for greenFresh after the turn ended, unless you mark it seen, so a

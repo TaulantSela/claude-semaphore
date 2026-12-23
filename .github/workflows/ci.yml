@@ -60,8 +60,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: hooks.json is valid JSON
-        run: python3 -m json.tool plugin/hooks/hooks.json > /dev/null
+      - name: Hook files and manifests are valid JSON
+        run: |
+          for f in plugin/hooks/hooks.json plugin/hooks/codex.json \
+                   plugin/.claude-plugin/plugin.json plugin/.codex-plugin/plugin.json; do
+            python3 -m json.tool "$f" > /dev/null || { echo "invalid JSON: $f"; exit 1; }
+          done
 
       - name: Scripts parse
         run: bash -n plugin/scripts/state.sh && bash -n plugin/scripts/bootstrap.sh

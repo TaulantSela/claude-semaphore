@@ -2,7 +2,7 @@
 
 A traffic light for [Claude Code](https://claude.com/claude-code) in your
 system tray / menu bar — visible from **any** window, on macOS, Windows, and
-Linux.
+Linux. It works with [Codex](#codex) too.
 
 **▶ [See the live demo →](https://claude-semaphore.vercel.app/#demo)** — watch
 the tray states animate (red beats like a heart, orange breathes).
@@ -76,14 +76,57 @@ day: one request to github.com that sends nothing about you. Set
 **Requirements:** `curl` (preinstalled on macOS/Linux; ships with Git Bash on
 Windows, which Claude Code already requires there).
 
+## Codex
+
+The same plugin drives the light for [Codex](https://developers.openai.com/codex),
+in the CLI and in the VS Code extension, on macOS and Linux. One light covers
+both agents. In a terminal:
+
+```bash
+codex plugin marketplace add TaulantSela/claude-semaphore
+codex plugin add semaphore@claude-semaphore
+```
+
+Codex runs a plugin's hooks only once you have reviewed them: type `/hooks`
+in the Codex CLI and trust the `semaphore` hooks. Codex keeps that choice in
+`~/.codex/config.toml`, which the VS Code extension shares, and asks again
+whenever an update changes the hooks. A Codex chat appears in the menu with
+its first prompt, because Codex starts a session's hooks then, not when the
+chat opens.
+
+Codex refreshes the marketplace when it starts; to update right away, run
+`codex plugin marketplace upgrade claude-semaphore`. An install made before
+this repository was renamed cannot update, because its marketplace was called
+`claude-code-semaphore`. Install it again under the current name:
+
+```bash
+codex plugin marketplace remove claude-code-semaphore
+codex plugin marketplace add TaulantSela/claude-semaphore
+codex plugin add semaphore@claude-semaphore
+```
+
+For Codex sessions:
+
+- 🔴 means an approval dialog is open, or the turn ended with a plan-mode
+  question that waits for your answer.
+- Codex reports your answer to a dialog at once: approving runs the command
+  and the light turns 🟠; declining with Esc ends the turn and leaves ⚪️, as
+  does pressing Esc while Codex works.
+- Clicking a Codex session brings the app that runs it (VS Code or the
+  terminal) to the front; it does not open the chat itself yet.
+- Codex on Windows is not supported yet.
+
 ## How it works
 
 Two small parts:
 
-1. **Hooks** (shipped by the plugin) fire on Claude Code lifecycle events —
-   prompt submitted, tool running, permission needed, response finished — and
-   write one tiny state file per session to `~/.claude/semaphore/`, plus a
-   sidecar with the session's process id and project folder.
+1. **Hooks** (shipped by the plugin) fire on Claude Code and Codex lifecycle
+   events — prompt submitted, tool running, permission needed, response
+   finished — and write one tiny state file per session to
+   `~/.claude/semaphore/`, plus a sidecar with the session's process id,
+   project folder and agent. Claude Code reads `plugin/hooks/hooks.json`;
+   Codex reads `plugin/hooks/codex.json`, which `plugin/.codex-plugin/plugin.json`
+   points it to.
 2. **The tray app** (`tray/`, a single static Go binary using
    [fyne.io/systray](https://github.com/fyne-io/systray)) watches that
    directory and shows the aggregate state within milliseconds of a change.
@@ -176,10 +219,12 @@ Code in a terminal. In the VS Code extension the registry covers them.
 ~/.claude/semaphore-tray/claude-semaphore --version  # which tray version is installed
 ```
 
-To trace every hook event, start Claude Code with `SEMAPHORE_LOG` set:
+To trace every hook event, start Claude Code (or the Codex CLI) with
+`SEMAPHORE_LOG` set:
 
 ```bash
 SEMAPHORE_LOG=/tmp/semaphore.log claude
+SEMAPHORE_LOG=/tmp/semaphore.log codex
 ```
 
 Each line shows the event, the agent, the tool and the state it produced.
@@ -218,6 +263,8 @@ claude --plugin-dir ./plugin
 `hooks.json` must only name hook events that every supported Claude Code
 version knows: a build that meets an unknown event (for example
 `PostToolBatch` on 2.1.97) silently skips **all** of the plugin's hooks.
+Codex-only events (such as `Interrupt`) go in `hooks/codex.json`, which only
+Codex reads; `tests/state_test.sh` checks both.
 
 To release, build first, then point the plugin at the build:
 
@@ -229,10 +276,12 @@ To release, build first, then point the plugin at the build:
    git tag -s v0.3.2 -m v0.3.2 && git push origin v0.3.2
    ```
 
-2. In one commit, bump `version` in `plugin/.claude-plugin/plugin.json` (the
-   only place it is set) to the tag's version and replace
-   `plugin/SHA256SUMS` with the release's. Users receive nothing until the
-   version changes, so they never see a version whose binaries are missing:
+2. In one commit, bump `version` in `plugin/.claude-plugin/plugin.json` and
+   `plugin/.codex-plugin/plugin.json` to the tag's version (Codex files its
+   copy of the plugin under its manifest's version; `tests/state_test.sh`
+   fails when the two differ) and replace `plugin/SHA256SUMS` with the
+   release's. Users receive nothing until the version changes, so they never
+   see a version whose binaries are missing:
 
    ```bash
    gh release download v0.3.2 -p SHA256SUMS -O plugin/SHA256SUMS --clobber

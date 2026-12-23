@@ -1,7 +1,7 @@
 #!/bin/bash
 # Scenario tests for plugin/scripts/state.sh. Feeds hook payloads shaped like
 # Claude Code's (top-level fields first, then tool_input/tool_response) and
-# checks the state file after each step.
+# Codex's, and checks the state file after each step.
 #
 # Usage: tests/state_test.sh
 
@@ -117,6 +117,105 @@ expect orange "large payload parsed"
 ev SessionEnd
 [ -z "$(ls "$SEMAPHORE_STATE_DIR")" ] && echo "  ok    SessionEnd removes every file" ||
   { echo "  FAIL  left: $(ls "$SEMAPHORE_STATE_DIR")"; FAILS=$((FAILS + 1)); }
+
+# cx <event> <hint> [tool] [extra JSON fields after tool_name]: a payload in
+# the shape Codex 0.180 sends (turn_id on turn events, model and
+# permission_mode before tool_name, nothing but reason on SessionEnd), run the
+# way hooks/codex.json runs it.
+cx() {
+  local event=$1 hint=$2 tool=${3:-} extra=${4:-} j
+  j="{\"session_id\":\"$S\""
+  case $event in SessionStart|SessionEnd) ;; *) j="$j,\"turn_id\":\"turn-1\"" ;; esac
+  j="$j,\"transcript_path\":\"/h/.codex/sessions/rollout-$S.jsonl\",\"cwd\":\"/h/watchcrop\",\"hook_event_name\":\"$event\""
+  [ "$event" = SessionEnd ] || j="$j,\"model\":\"gpt-6.3-astra\",\"permission_mode\":\"default\""
+  [ -n "$tool" ] && j="$j,\"tool_name\":\"$tool\""
+  [ -n "$extra" ] && j="$j,$extra"
+  j="$j}"
+  printf '%s' "$j" | bash "$SCRIPT" "$hint" codex
+}
+
+echo "codex"
+S=019f-codex-1
+CMD='"tool_input":{"command":"touch ~/notes.txt","description":"Allow touch to create or update ~/notes.txt outside the writable workspace?","sandbox_permissions":"require_escalated"}'
+Q='"tool_input":{"questions":[{"title":"Which colour?","options":["Red","Green","Blue"]}]}'
+cx SessionStart start "" '"source":"startup"';         expect idle   "first prompt opens the session"
+grep -qx 'agent=codex' "$SEMAPHORE_STATE_DIR/$S.meta" && echo "  ok    meta sidecar records agent=codex" ||
+  { echo "  FAIL  meta sidecar lacks agent=codex"; FAILS=$((FAILS + 1)); }
+cx UserPromptSubmit working "" '"prompt":"Say hi"';   expect orange "prompt submitted"
+cx Stop done "" '"stop_hook_active":false,"last_assistant_message":"Hey there!"'
+                                                      expect green  "turn finished"
+cx UserPromptSubmit working
+cx PreToolUse pre Bash "$CMD,\"tool_use_id\":\"call_1\""
+                                                      expect orange "command starting"
+cx PermissionRequest permreq Bash "$CMD";             expect red    "approval dialog shown"
+cx PostToolUse post Bash "$CMD,\"tool_response\":\"\",\"tool_use_id\":\"call_1\""
+                                                      expect orange "approved: the command ran"
+cx Stop done;                                         expect green  "turn finished"
+cx UserPromptSubmit working; cx PreToolUse pre Bash "$CMD"; cx PermissionRequest permreq Bash "$CMD"
+cx Interrupt interrupt;                               expect idle   "declined with Esc"
+[ ! -e "$SEMAPHORE_STATE_DIR/$S.pending" ] && echo "  ok    no dialog left open" ||
+  { echo "  FAIL  dialog left in the ledger"; FAILS=$((FAILS + 1)); }
+cx UserPromptSubmit working; cx PreToolUse pre Bash '"tool_input":{"command":"sleep 30"}'
+cx Interrupt interrupt;                               expect idle   "Esc while a command ran"
+cx UserPromptSubmit working
+cx PreToolUse pre request_user_input_async "$Q"
+cx PostToolUse post request_user_input_async "$Q,\"tool_response\":\"\""
+                                                      expect orange "plan-mode question posted"
+cx Stop done "" '"stop_hook_active":false,"last_assistant_message":"I will wait for your choice."'
+                                                      expect red    "turn ended waiting for the answer"
+cx UserPromptSubmit working "" '"prompt":"Green"';    expect orange "answer submitted"
+cx Stop done;                                         expect green  "the next turn ends green again"
+cx UserPromptSubmit working
+cx PreToolUse pre request_user_input "$Q";            expect red    "blocking question"
+cx PostToolUse post request_user_input "$Q,\"tool_response\":\"Green\""
+                                                      expect orange "blocking question answered"
+cx PreToolUse pre request_user_input_async "$Q"
+cx Interrupt interrupt;                               expect idle   "Esc drops the unanswered question"
+cx UserPromptSubmit working; cx Stop done;            expect green  "so the next turn ends green"
+cx SessionEnd end "" '"reason":"other"'
+[ -z "$(ls "$SEMAPHORE_STATE_DIR")" ] && echo "  ok    SessionEnd removes every file" ||
+  { echo "  FAIL  left: $(ls "$SEMAPHORE_STATE_DIR")"; FAILS=$((FAILS + 1)); }
+
+echo "host process"
+# Run the hook under a process named codex, as Codex runs it.
+FAKE=$(mktemp -d)
+ln -s "$(command -v bash)" "$FAKE/codex"
+S=019f-codex-2
+"$FAKE/codex" -c 'printf %s "$1" | bash "$2" start codex; echo $$ > "$3"' _ \
+  "{\"session_id\":\"$S\",\"cwd\":\"/h/x\",\"hook_event_name\":\"SessionStart\",\"source\":\"startup\"}" \
+  "$SCRIPT" "$FAKE/pid"
+got=$(sed -n 's/^pid=//p' "$SEMAPHORE_STATE_DIR/$S.meta")
+if [ -n "$got" ] && [ "$got" = "$(cat "$FAKE/pid")" ]; then
+  echo "  ok    the codex process owns the session"
+else
+  echo "  FAIL  pid=$got, want $(cat "$FAKE/pid")"; FAILS=$((FAILS + 1))
+fi
+rm -rf "$FAKE" "$SEMAPHORE_STATE_DIR/$S" "$SEMAPHORE_STATE_DIR/$S.meta"
+
+echo "hook files"
+python3 - <<'PY' || FAILS=$((FAILS + 1))
+import json, sys
+load = lambda p: json.load(open(p))
+claude = load("plugin/hooks/hooks.json")["hooks"]
+codex = load("plugin/hooks/codex.json")["hooks"]
+ok = True
+def check(cond, what):
+    global ok
+    print("  %-4s  %s" % ("ok" if cond else "FAIL", what))
+    ok = ok and cond
+# An older Claude Code skips ALL of a plugin's hooks when hooks.json names an
+# event it does not know, so Codex-only events stay in codex.json.
+check("Interrupt" not in claude, "hooks.json names no Codex-only event")
+cmds = [h["command"] for groups in codex.values() for g in groups for h in g["hooks"]]
+check(all(c.endswith(" codex") for c in cmds if "state.sh" in c), "every codex.json state.sh hook says codex")
+check(load("plugin/.codex-plugin/plugin.json").get("hooks") == "./hooks/codex.json",
+      "Codex manifest points at hooks/codex.json")
+# Codex files its copy of the plugin under this version: it must move with
+# each release, like the Claude manifest's.
+check(load("plugin/.claude-plugin/plugin.json")["version"] == load("plugin/.codex-plugin/plugin.json")["version"],
+      "Claude and Codex manifests carry the same version")
+sys.exit(0 if ok else 1)
+PY
 
 echo
 [ "$FAILS" = 0 ] && echo "all passed" || { echo "$FAILS failed"; exit 1; }
