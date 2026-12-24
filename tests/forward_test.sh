@@ -42,7 +42,7 @@ eventually() {
 
 # The stand-in tray: answers every report with 204 and keeps it as posts/NNNN.
 cat > "$W/tray.py" <<'EOF'
-import http.server, os, sys
+import http.server, os, socketserver, sys
 posts, portfile = sys.argv[1], sys.argv[2]
 class Tray(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
@@ -56,7 +56,9 @@ class Tray(http.server.BaseHTTPRequestHandler):
         self.send_response(204); self.end_headers()
     def log_message(self, *args):
         pass
-srv = http.server.HTTPServer(("127.0.0.1", 0), Tray)
+# Not http.server.HTTPServer: it looks up 127.0.0.1's name when it binds, and
+# on GitHub's Intel Macs this stand-in then missed stub()'s wait.
+srv = socketserver.TCPServer(("127.0.0.1", 0), Tray)
 with open(portfile + ".tmp", "w") as f:
     f.write(str(srv.server_address[1]))
 os.rename(portfile + ".tmp", portfile)
@@ -92,7 +94,8 @@ stub() {
   rm -f "$W/port"
   python3 "$W/$1" "${@:2}" &
   STUB_PID=$!
-  for _ in $(seq 1 50); do [ -s "$W/port" ] && break; sleep 0.1; done
+  for _ in $(seq 1 200); do [ -s "$W/port" ] && break; sleep 0.1; done
+  [ -s "$W/port" ] || { echo "the stand-in $1 never wrote its port file" >&2; exit 1; }
   export SEMAPHORE_PORT
   SEMAPHORE_PORT=$(cat "$W/port")
 }

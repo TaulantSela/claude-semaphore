@@ -19,8 +19,9 @@ jobs:
       fail-fast: false
       matrix:
         # Each OS compiles its own systray backend and pid check
-        # (alive_unix.go / alive_windows.go), so test on all three.
-        os: [ubuntu-latest, macos-15, windows-latest]
+        # (alive_unix.go / alive_windows.go), so test on all three. macOS
+        # runs on an Intel Mac, like the release builds (see release.yml).
+        os: [ubuntu-latest, macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -49,13 +50,25 @@ jobs:
       - name: go test
         run: go test -count=1 ./...
 
+      - name: Both Mac release builds compile
+        # release.yml builds darwin/arm64 and darwin/amd64 on this runner.
+        if: runner.os == 'macOS'
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          for arch in arm64 amd64; do
+            GOARCH=$arch go build -trimpath -o "$RUNNER_TEMP/claude-semaphore-$arch" . &&
+              file "$RUNNER_TEMP/claude-semaphore-$arch" | grep -q "$( [ $arch = amd64 ] && echo x86_64 || echo arm64 )" &&
+              file "$RUNNER_TEMP/claude-semaphore-$arch" || exit 1
+          done
+
   hooks:
     name: hooks (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         # macOS runs the script under the system bash 3.2, as users' Macs do.
-        os: [ubuntu-latest, macos-15]
+        os: [ubuntu-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
