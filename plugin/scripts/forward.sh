@@ -17,13 +17,24 @@
 # last one gone. It also deletes the files of sessions whose process died
 # without SessionEnd, which the tray does on the machine it runs on.
 #
+# After the plugin is updated, the forwarder of the old version keeps running
+# until the first hook of the new one starts the new version's, which asks the
+# old one to stop and takes its place. Versions decide, not paths: Claude Code
+# and Codex keep their copies of the plugin in different places, and a
+# session from before an update runs the old copy's hooks, which leave a
+# newer forwarder alone.
+#
+# Arguments, from state.sh: forward.sh [VERSION [PID]]. VERSION is the plugin
+# version of this copy; PID, a forwarder of an older one to take over from.
+#
 # On Linux each session also says where it shows in an editor window that
 # works on this machine (VS Code's Remote-SSH): its agent's panel or the
 # window's integrated terminal, so clicking it brings that window forward on
 # your computer. See editor_windows.
 #
 # In the state directory (default ~/.claude/semaphore):
-#   .forward/   the lock: pid (this process) and poke (a named pipe)
+#   .forward/   the lock: pid (this process), version (its VERSION) and poke
+#               (a named pipe)
 #   .name       optional: the name the tray shows for this machine instead
 #               of its hostname
 #
@@ -37,6 +48,8 @@ PORT="${SEMAPHORE_PORT:-47816}"
 BEAT="${SEMAPHORE_BEAT:-15}"
 LOCK="$STATE_DIR/.forward"
 POKE="$LOCK/poke"
+VERSION=${1:-}
+REPLACE=${2:-}
 
 log() {
   [ -n "${SEMAPHORE_LOG:-}" ] || return 0
@@ -45,20 +58,43 @@ log() {
 
 # One forwarder per machine. A lock whose process is gone is taken over; one
 # without a pid yet belongs to a forwarder that is just starting, unless it is
-# over a minute old.
+# over a minute old. The older forwarder named by REPLACE is stopped first,
+# and removes its lock as it exits.
 take_lock() {
-  local holder=
-  if ! mkdir "$LOCK" 2>/dev/null; then
+  local holder tries=0
+  until mkdir "$LOCK" 2>/dev/null; do
+    tries=$((tries + 1))
+    [ "$tries" -le 3 ] || return 1
+    holder=
     { read -r holder < "$LOCK/pid"; } 2>/dev/null
-    if [ -n "$holder" ]; then
-      kill -0 "$holder" 2>/dev/null && return 1
-    elif [ -z "$(find "$LOCK" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
+    if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
+      [ "$holder" = "$REPLACE" ] || return 1
+      REPLACE=
+      retire "$holder"
+      continue
+    elif [ -z "$holder" ] && [ -z "$(find "$LOCK" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
       return 1
     fi
     rm -rf "$LOCK"
-    mkdir "$LOCK" 2>/dev/null || return 1
-  fi
+  done
+  # The version first: state.sh reads it once the pid is there.
+  [ -z "$VERSION" ] || printf '%s\n' "$VERSION" > "$LOCK/version"
   printf '%s\n' "$$" > "$LOCK/pid"
+}
+
+# retire PID: stop that forwarder and wait until it is gone. One that ignores
+# TERM (stuck in a long sleep, say) is killed after 5 seconds, leaving its
+# lock behind for take_lock to clear.
+retire() {
+  local n=0
+  log "stopping forwarder $1, of an older version"
+  kill "$1" 2>/dev/null || return 0
+  while kill -0 "$1" 2>/dev/null; do
+    n=$((n + 1))
+    [ "$n" != 50 ] || kill -9 "$1" 2>/dev/null
+    [ "$n" -lt 60 ] || break
+    sleep 0.1
+  done
 }
 
 # mtimes FILE...: "<mtime> <path>" per file, with GNU or BSD stat.
@@ -331,7 +367,7 @@ while :; do
     rm -rf "$LOCK"
     trap - EXIT
     snapshot
-    [ "$COUNT" -gt 0 ] && exec bash "$0"
+    [ "$COUNT" -gt 0 ] && exec bash "$0" "$VERSION"
     log "no sessions left"
     exit 0
   fi

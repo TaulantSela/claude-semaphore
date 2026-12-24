@@ -175,6 +175,10 @@ Good to know:
 - While the tray is not running, ssh prints `connect_to 127.0.0.1 port 47816:
   failed.` in the terminal that holds the forward. The remote machine then
   tries only every few minutes.
+- Updating the plugin on the remote machine needs no restart there: the new
+  version's first hook replaces the background process that sends the
+  sessions, which the old version started. For Codex, that is the first hook
+  after you trust the updated hooks.
 - A machine counts as having no screen when it runs Linux with neither
   `DISPLAY` nor `WAYLAND_DISPLAY` set. Set `SEMAPHORE_FORWARD=1` to forward
   anyway, or `0` to run a tray there.
