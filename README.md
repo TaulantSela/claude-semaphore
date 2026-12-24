@@ -99,13 +99,18 @@ chat opens.
 Codex refreshes the marketplace when it starts; to update right away, run
 `codex plugin marketplace upgrade claude-semaphore`. An install made before
 this repository was renamed cannot update, because its marketplace was called
-`claude-code-semaphore`. Install it again under the current name:
+`claude-code-semaphore`. Remove it, then install it again under the current
+name and trust the new hooks with `/hooks`:
 
 ```bash
+codex plugin remove semaphore@claude-code-semaphore
 codex plugin marketplace remove claude-code-semaphore
 codex plugin marketplace add TaulantSela/claude-semaphore
 codex plugin add semaphore@claude-semaphore
 ```
+
+Run the first command even if the old marketplace is already gone: without
+it, the old plugin's hooks keep running beside the new ones.
 
 For Codex sessions:
 
