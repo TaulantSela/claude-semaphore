@@ -341,23 +341,70 @@ forwarding() {
   case $OSTYPE in linux*) ;; *) return 1 ;; esac
   [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]
 }
+
+# plugin_version sets VERSION from this plugin's manifest, or fails.
+plugin_version() {
+  local line
+  VERSION=
+  while IFS= read -r line || [ -n "$line" ]; do
+    case $line in
+      *'"version"'*)
+        line=${line#*'"version"'} line=${line#*:} line=${line#*\"}
+        VERSION=${line%%\"*}
+        break ;;
+    esac
+  done 2>/dev/null < "$FDIR/../.claude-plugin/plugin.json"
+  [ -n "$VERSION" ]
+}
+
+# older A B: version A comes before version B. The numbers between the dots
+# count, so 0.4.10 comes after 0.4.9. A forwarder from before forwarders
+# recorded their version has none, which comes before any.
+older() {
+  local a=${1%%[-+]*} b=${2%%[-+]*} x y
+  [ -n "$a" ] || return 0
+  while [ -n "$a$b" ]; do
+    x=${a%%.*} y=${b%%.*}
+    x=${x%%[!0-9]*} y=${y%%[!0-9]*}
+    [ "${x:-0}" -lt "${y:-0}" ] && return 0
+    [ "${x:-0}" -gt "${y:-0}" ] && return 1
+    case $a in *.*) a=${a#*.} ;; *) a= ;; esac
+    case $b in *.*) b=${b#*.} ;; *) b= ;; esac
+  done
+  return 1
+}
+
+# start_forwarder [PID]: forward.sh in its own session, so it outlives this
+# hook (Codex ends a hook's process group only when the hook times out). PID
+# is a forwarder of an older version that the new one takes over from.
+start_forwarder() {
+  if command -v setsid >/dev/null 2>&1; then
+    setsid bash "$FDIR/forward.sh" ${VERSION:+"$VERSION"} "$@" </dev/null >/dev/null 2>&1 &
+  else
+    nohup bash "$FDIR/forward.sh" ${VERSION:+"$VERSION"} "$@" </dev/null >/dev/null 2>&1 &
+  fi
+}
+
 if forwarding; then
   FWD="$STATE_DIR/.forward"
-  FPID=
+  case $0 in */*) FDIR=${0%/*} ;; *) FDIR=. ;; esac
+  FPID= FVER=
   { read -r FPID < "$FWD/pid"; } 2>/dev/null
   if [ -n "$FPID" ] && kill -0 "$FPID" 2>/dev/null; then
-    # One byte down its pipe wakes it; opened read-write, the pipe never blocks.
-    [ -p "$FWD/poke" ] && printf . 2>/dev/null 7<>"$FWD/poke" >&7
+    { read -r FVER < "$FWD/version"; } 2>/dev/null
+    if plugin_version && [ "$FVER" != "$VERSION" ] && older "$FVER" "$VERSION"; then
+      # A forwarder left over from before this plugin was updated: start this
+      # version's, which takes its place. Never a newer one: a session from
+      # before the update still runs the old copy's hooks.
+      start_forwarder "$FPID"
+    else
+      # One byte down its pipe wakes it; opened read-write, the pipe never blocks.
+      [ -p "$FWD/poke" ] && printf . 2>/dev/null 7<>"$FWD/poke" >&7
+    fi
   elif { exec 7<>"/dev/tcp/127.0.0.1/${SEMAPHORE_PORT:-47816}"; } 2>/dev/null; then
     exec 7<&-
-    case $0 in */*) FDIR=${0%/*} ;; *) FDIR=. ;; esac
-    # Its own session, so it outlives this hook (Codex ends a hook's process
-    # group only when the hook times out).
-    if command -v setsid >/dev/null 2>&1; then
-      setsid bash "$FDIR/forward.sh" </dev/null >/dev/null 2>&1 &
-    else
-      nohup bash "$FDIR/forward.sh" </dev/null >/dev/null 2>&1 &
-    fi
+    plugin_version
+    start_forwarder
   fi
 fi
 exit 0

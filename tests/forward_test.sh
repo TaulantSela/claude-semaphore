@@ -33,14 +33,21 @@ trap cleanup EXIT
 ok()   { printf '  ok    %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; FAILS=$((FAILS + 1)); }
 check() { if eval "$2"; then ok "$1"; else fail "$1"; fi; }
-# eventually <what> <condition>: wait up to 5 s for the condition.
+# eventually <what> <condition> [tenths]: wait up to 5 s (or that many tenths
+# of a second) for the condition.
 eventually() {
   local i
-  for i in $(seq 1 50); do
+  for i in $(seq 1 "${3:-50}"); do
     eval "$2" && { ok "$1"; return; }
     sleep 0.1
   done
   fail "$1"
+}
+# quietly <condition>: wait up to 5 s for it, printing nothing.
+quietly() {
+  local i
+  for i in $(seq 1 50); do eval "$1" && return 0; sleep 0.1; done
+  return 1
 }
 
 # The stand-in tray: answers every report with 204 and keeps it as posts/NNNN.
@@ -193,6 +200,80 @@ case $OSTYPE in
   linux*) check "Linux without a display forwards" '[ -e "$LOCK" ]' ;;
   *)      check "$OSTYPE without SEMAPHORE_FORWARD=1 never forwards" '[ ! -e "$LOCK" ]' ;;
 esac
+
+echo "updates"
+# After an update the forwarder of the old version is still running. The first
+# hook of the new version replaces it; a hook of an older version (a session
+# from before the update) leaves a newer forwarder alone.
+VER=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' plugin/.claude-plugin/plugin.json)
+version() { cat "$LOCK/version" 2>/dev/null; }
+forwarders() { pgrep -f "/forward\.sh" | wc -l | tr -d ' '; }
+# detach COMMAND...: run it on its own in the background, as hooks start
+# forwarders, so that it is not this script's child when it exits.
+detach() { ( "$@" </dev/null >/dev/null 2>&1 & ); }
+# by_hand SCRIPT [VERSION]: stop the running forwarder and start SCRIPT as
+# the forwarder of VERSION (none: one from before versions were recorded).
+by_hand() {
+  local want=${2:-}
+  [ -z "$(forwarder)" ] || kill "$(forwarder)" 2>/dev/null
+  quietly '[ ! -e "$LOCK" ]' || fail "the forwarder before ${want:-the unversioned one} stops"
+  detach bash "$1" ${want:+"$want"}
+  quietly 'alive "$(forwarder)" && [ "$(version)" = "$want" ]' || fail "a forwarder of ${want:-no version} starts"
+  FPID=$(forwarder)
+}
+
+[ -z "$(forwarder)" ] || kill "$(forwarder)" 2>/dev/null
+quietly '[ ! -e "$LOCK" ]'
+cx UserPromptSubmit
+eventually "a hook's forwarder records the plugin's version ($VER)" 'alive "$(forwarder)" && [ "$(version)" = "$VER" ]'
+FPID=$(forwarder)
+cx PreToolUse Read
+sleep 0.5
+check "and the next hook keeps it" '[ "$(forwarder)" = "$FPID" ] && alive "$FPID"'
+
+by_hand plugin/scripts/forward.sh
+check "a forwarder from before versions were recorded has none" '[ ! -e "$LOCK/version" ]'
+OLD=$FPID
+cx PreToolUse Read &
+A=$!
+cx PostToolUse Read &
+wait "$A" "$!"
+eventually "two hooks at once replace it with one forwarder of $VER" \
+  '! alive "$OLD" && alive "$(forwarder)" && [ "$(version)" = "$VER" ] && [ "$(forwarders)" = 1 ]'
+cx Stop;                                                        expect_sent green  "which reports"
+
+# Another copy of the plugin, at a version whose numbers sort differently
+# as text, as another agent keeps its own copy.
+COPY=$W/copy/scripts
+mkdir -p "$COPY" "$W/copy/.claude-plugin"
+cp plugin/scripts/state.sh plugin/scripts/forward.sh "$COPY/"
+printf '{\n  "name": "semaphore",\n  "version": "0.10.0"\n}\n' > "$W/copy/.claude-plugin/plugin.json"
+by_hand "$COPY/forward.sh" 0.9.12
+SCRIPT=$COPY/state.sh cx PreToolUse Read
+eventually "a hook of 0.10.0 replaces a forwarder of 0.9.12" \
+  '! alive "$FPID" && alive "$(forwarder)" && [ "$(version)" = 0.10.0 ] && [ "$(forwarders)" = 1 ]'
+by_hand "$COPY/forward.sh" 0.10.1
+SCRIPT=$COPY/state.sh cx PreToolUse Read
+cx PostToolUse Read
+sleep 0.5
+check "hooks of 0.10.0 and $VER leave a forwarder of 0.10.1 alone" '[ "$(forwarder)" = "$FPID" ] && alive "$FPID"'
+bash plugin/scripts/forward.sh "$VER" "$DEAD" </dev/null >/dev/null 2>&1 &
+X=$!
+eventually "a forwarder sent to replace one that holds no lock leaves" '! alive "$X"'
+check "and the running one stays" '[ "$(forwarder)" = "$FPID" ] && alive "$FPID"'
+
+# An old forwarder that does not stop on TERM, as one in a long sleep.
+kill "$FPID" 2>/dev/null
+quietly '[ ! -e "$LOCK" ]'
+rm -f "$W/stuck.pid"
+detach bash -c 'trap "" TERM; echo $$ > "$0"; exec sleep 60' "$W/stuck.pid"
+quietly '[ -s "$W/stuck.pid" ]'
+STUCK=$(cat "$W/stuck.pid")
+KILL="$KILL $STUCK"
+mkdir "$LOCK" && cp "$W/stuck.pid" "$LOCK/pid"
+cx PreToolUse Read
+eventually "one that ignores TERM is killed after 5 s and replaced" \
+  '! alive "$STUCK" && alive "$(forwarder)" && [ "$(version)" = "$VER" ]' 90
 
 echo "editor windows"
 # An editor window that works on this machine (VS Code's Remote-SSH) runs an

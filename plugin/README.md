@@ -15,7 +15,8 @@ session, and clicking one brings its tab forward.
   with neither `DISPLAY` nor `WAYLAND_DISPLAY`, such as a devbox you reach
   over ssh), and only while something listens on its port 47816, which your
   ssh `RemoteForward` carries to your computer. The hooks start it in the
-  background. It sends the sessions' states to 127.0.0.1:47816 when they
+  background, and after an update the new version's first hook replaces the
+  old version's. It sends the sessions' states to 127.0.0.1:47816 when they
   change and every 15 seconds, deletes the files of sessions whose process
   has died, and exits when the last session ends.
 - **`scripts/bootstrap.sh`** runs at session start. On first run, and when
