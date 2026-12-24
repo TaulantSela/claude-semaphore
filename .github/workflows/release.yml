@@ -12,12 +12,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Intel Macs build both Mac binaries (cgo cross-compiles the
+        # systray's Cocoa code for arm64). GitHub's arm64 Macs ran out of
+        # capacity on 2026-12-24 and cancelled every queued job after 15
+        # minutes; CI cross-compiles both on the same runner to keep this
+        # working.
         include:
-          - os: macos-15
+          - os: macos-15-intel
             goos: darwin
             goarch: arm64
             cgo: "1"
-          - os: macos-15
+          - os: macos-15-intel
             goos: darwin
             goarch: amd64
             cgo: "1"
