@@ -58,6 +58,8 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: ${{ matrix.cgo }}
+          # The oldest macOS the Mac builds run on: the oldest Go supports.
+          MACOS_MIN: "12.0"
         run: |
           EXT=""
           LDFLAGS="-s -w -X main.version=${GITHUB_REF_NAME#v}"
@@ -65,9 +67,22 @@ jobs:
             EXT=".exe"
             LDFLAGS="$LDFLAGS -H=windowsgui"
           fi
+          if [ "$GOOS" = "darwin" ]; then
+            # Without a target, clang builds for the runner's own macOS, and
+            # older Macs refuse to start the tray. The target goes in the
+            # cgo flags because Go's build cache keys on them; it ignores
+            # MACOSX_DEPLOYMENT_TARGET and could reuse objects built without.
+            export CGO_CFLAGS="-O2 -g -mmacosx-version-min=$MACOS_MIN"
+            export CGO_LDFLAGS="-mmacosx-version-min=$MACOS_MIN"
+          fi
           mkdir -p ../dist
-          go build -trimpath -ldflags="$LDFLAGS" \
-            -o "../dist/claude-semaphore-$GOOS-$GOARCH$EXT" .
+          OUT="../dist/claude-semaphore-$GOOS-$GOARCH$EXT"
+          go build -trimpath -ldflags="$LDFLAGS" -o "$OUT" .
+          if [ "$GOOS" = "darwin" ]; then
+            MINOS=$(otool -l "$OUT" | awk '/LC_BUILD_VERSION/ {f = 1} f && $1 == "minos" && !m {m = $2} END {print m}')
+            echo "Runs on macOS $MINOS and later"
+            [ "$MINOS" = "$MACOS_MIN" ] || { echo "::error::built for macOS $MINOS, want $MACOS_MIN"; exit 1; }
+          fi
 
       - uses: actions/upload-artifact@v4
         with:

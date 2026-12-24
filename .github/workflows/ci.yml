@@ -51,15 +51,29 @@ jobs:
         run: go test -count=1 ./...
 
       - name: Both Mac release builds compile
-        # release.yml builds darwin/arm64 and darwin/amd64 on this runner.
+        # release.yml builds darwin/arm64 and darwin/amd64 on this runner, for
+        # macOS 12 and later. This builds them the same way, and also fails on
+        # a macOS API newer than that used without an availability check, or
+        # on an object built for a newer macOS than the binary.
         if: runner.os == 'macOS'
         env:
           CGO_ENABLED: "1"
+          MACOS_MIN: "12.0"
         run: |
+          export CGO_CFLAGS="-O2 -g -mmacosx-version-min=$MACOS_MIN -Werror=unguarded-availability -Werror=unguarded-availability-new"
+          export CGO_LDFLAGS="-mmacosx-version-min=$MACOS_MIN"
           for arch in arm64 amd64; do
-            GOARCH=$arch go build -trimpath -o "$RUNNER_TEMP/claude-semaphore-$arch" . &&
-              file "$RUNNER_TEMP/claude-semaphore-$arch" | grep -q "$( [ $arch = amd64 ] && echo x86_64 || echo arm64 )" &&
-              file "$RUNNER_TEMP/claude-semaphore-$arch" || exit 1
+            out="$RUNNER_TEMP/claude-semaphore-$arch"
+            want=$arch; [ $arch = amd64 ] && want=x86_64
+            GOARCH=$arch go build -trimpath -o "$out" . 2>&1 | tee "$out.log"
+            if grep -q 'built for newer' "$out.log"; then
+              echo "::error::an object in the $arch build targets a newer macOS than $MACOS_MIN"; exit 1
+            fi
+            info=$(file "$out"); echo "$info"
+            case $info in *"$want"*) ;; *) echo "::error::the $arch build is not $want"; exit 1 ;; esac
+            minos=$(otool -l "$out" | awk '/LC_BUILD_VERSION/ {f = 1} f && $1 == "minos" && !m {m = $2} END {print m}')
+            echo "Runs on macOS $minos and later"
+            [ "$minos" = "$MACOS_MIN" ] || { echo "::error::the $arch build targets macOS $minos, want $MACOS_MIN"; exit 1; }
           done
 
   hooks:

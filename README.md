@@ -74,8 +74,9 @@ the plugin asks GitHub for the latest release's version number at most once a
 day: one request to github.com that sends nothing about you. Set
 `SEMAPHORE_NO_UPDATE_CHECK=1` in your environment to turn it off.
 
-**Requirements:** `curl` (preinstalled on macOS/Linux; ships with Git Bash on
-Windows, which Claude Code already requires there).
+**Requirements:** macOS 12 or later on a Mac, and `curl` (preinstalled on
+macOS/Linux; ships with Git Bash on Windows, which Claude Code already
+requires there).
 
 ## Codex
 
