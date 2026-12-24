@@ -90,11 +90,13 @@ codex plugin add semaphore@claude-semaphore
 ```
 
 Codex runs a plugin's hooks only once you have reviewed them: type `/hooks`
-in the Codex CLI and trust the `semaphore` hooks. Codex keeps that choice in
-`~/.codex/config.toml`, which the VS Code extension shares, and asks again
-whenever an update changes the hooks. A Codex chat appears in the menu with
-its first prompt, because Codex starts a session's hooks then, not when the
-chat opens.
+in the Codex CLI, or click **Review hooks** in the VS Code panel, and trust
+the `semaphore` hooks. Codex keeps that choice in `~/.codex/config.toml`,
+which the VS Code extension shares. It asks again after every update of the
+plugin, because it checks all of the plugin's files, not just the hooks;
+until you trust them again, Codex chats stay off the light. A Codex chat
+appears in the menu with its first prompt, because Codex starts a session's
+hooks then, not when the chat opens.
 
 Codex refreshes the marketplace when it starts; to update right away, run
 `codex plugin marketplace upgrade claude-semaphore`. An install made before
