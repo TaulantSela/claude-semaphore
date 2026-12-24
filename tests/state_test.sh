@@ -11,6 +11,8 @@ SCRIPT=plugin/scripts/state.sh
 export SEMAPHORE_STATE_DIR
 SEMAPHORE_STATE_DIR=$(mktemp -d)
 trap 'rm -rf "$SEMAPHORE_STATE_DIR"' EXIT
+# A CI runner has no screen; forwarding has its own tests (forward_test.sh).
+export SEMAPHORE_FORWARD=0
 
 S=sess-1
 FAILS=0

@@ -8,7 +8,6 @@ set -u
 REPO="TaulantSela/claude-semaphore"
 BIN_DIR="$HOME/.claude/semaphore-tray"
 STATE_DIR="$HOME/.claude/semaphore"
-mkdir -p "$BIN_DIR" "$STATE_DIR" 2>/dev/null
 
 case "$(uname -s)" in
   Darwin)               OS=darwin ;;
@@ -22,6 +21,19 @@ case "$(uname -m)" in
   x86_64|amd64)  ARCH=amd64 ;;
   *)             exit 0 ;;
 esac
+
+# A machine without a screen (a devbox you reach over ssh) cannot show a tray.
+# Its hooks send the light to the tray on the computer you connect from
+# instead (forward.sh), so there is nothing to install here. state.sh makes
+# the same call: Linux with neither DISPLAY nor WAYLAND_DISPLAY, unless
+# SEMAPHORE_FORWARD says otherwise.
+case "${SEMAPHORE_FORWARD:-}" in
+  1) exit 0 ;;
+  0) ;;
+  *) [ "$OS" = linux ] && [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && exit 0 ;;
+esac
+
+mkdir -p "$BIN_DIR" "$STATE_DIR" 2>/dev/null
 
 BIN="$BIN_DIR/claude-semaphore"
 [ "$OS" = windows ] && BIN="$BIN.exe"

@@ -14,7 +14,7 @@ func ms(t time.Time) int64 { return t.UnixMilli() }
 func allAlive(int) bool { return true }
 
 func build(hooks map[string]hookFile, live map[string]regEntry) []session {
-	ss, _ := buildSessions(hooks, live, map[string]bool{}, allAlive, map[string]time.Time{}, now)
+	ss, _ := buildSessions(hooks, live, map[string]bool{}, nil, allAlive, map[string]time.Time{}, now)
 	return ss
 }
 
@@ -55,13 +55,13 @@ func TestGreenGoesStaleAndCanBeMarkedSeen(t *testing.T) {
 	}
 
 	acked := map[string]time.Time{"fresh": now}
-	ss, _ = buildSessions(hooks, nil, nil, allAlive, acked, now)
+	ss, _ = buildSessions(hooks, nil, nil, nil, allAlive, acked, now)
 	if got, _ := aggregate(ss); got != stOrange {
 		t.Errorf("after marking seen aggregate = %s, want orange", got)
 	}
 	// A new finish after the ack is green again.
 	hooks["fresh"] = hookFile{state: stGreen, mtime: now.Add(time.Second)}
-	ss, _ = buildSessions(hooks, nil, nil, allAlive, acked, now.Add(2*time.Second))
+	ss, _ = buildSessions(hooks, nil, nil, nil, allAlive, acked, now.Add(2*time.Second))
 	if s := stateOf(t, ss, "fresh"); s != stGreen {
 		t.Errorf("re-finished session = %s, want green", s)
 	}
@@ -123,7 +123,7 @@ func TestDeadSessionsAreDroppedAndReported(t *testing.T) {
 		"legacy":  {state: stOrange, mtime: now.Add(-time.Hour)},   // no pid, recent: keep
 		"ancient": {state: stRed, mtime: now.Add(-13 * time.Hour)}, // no pid, stale: ignore
 	}
-	ss, gone := buildSessions(hooks, nil, map[string]bool{"crashed": true}, alive, nil, now)
+	ss, gone := buildSessions(hooks, nil, map[string]bool{"crashed": true}, nil, alive, nil, now)
 	if len(gone) != 2 || gone[0] != "crashed" || gone[1] != "killed" {
 		t.Errorf("gone = %v, want [crashed killed]", gone)
 	}

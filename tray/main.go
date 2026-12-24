@@ -15,6 +15,8 @@
 // (the VS Code extension does), falling back to the plugin's hook files; see
 // sessions.go. Both directories are watched, so the light follows an event
 // within milliseconds; a slow poll backs that up and ages the green state.
+// Machines without a screen that you reach over ssh report their sessions to
+// the tray's port; see remote.go.
 //
 // `claude-semaphore --status` prints the sessions, the aggregate and where a
 // click on each session goes, instead of starting the tray, which helps when
@@ -28,6 +30,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,8 +41,11 @@ import (
 const (
 	// Binding this port is the cross-platform single-instance lock: a second
 	// copy fails to bind and exits silently, so the bootstrap hook can spawn
-	// the app unconditionally.
-	singleInstanceAddr = "127.0.0.1:47816"
+	// the app unconditionally. The tray also takes reports from machines you
+	// reach over ssh on it (remote.go); an ssh RemoteForward carries it there.
+	// SEMAPHORE_PORT moves it, which lets a test build run beside the
+	// installed tray.
+	defaultPort = 47816
 
 	// Safety net under the file watcher; also ages green and re-checks pids.
 	pollInterval = 2 * time.Second
@@ -72,14 +78,25 @@ func main() {
 	if len(os.Args) > 2 && os.Args[1] == "--open" {
 		os.Exit(openSession(os.Args[2]))
 	}
-	lock, err := net.Listen("tcp", singleInstanceAddr)
+	lock, err := net.Listen("tcp", listenAddr())
 	if err != nil {
 		os.Exit(0) // another instance is already running
 	}
 	defer lock.Close()
+	remote := newRemoteStore()
+	go func() { _ = serveRemote(lock, remote) }()
 
 	_ = os.MkdirAll(stateDir, 0o755)
-	systray.Run(onReady, func() {})
+	systray.Run(func() { onReady(remote) }, func() {})
+}
+
+// listenAddr is the tray's single-instance port on the loopback interface.
+func listenAddr() string {
+	port := defaultPort
+	if p, err := strconv.Atoi(os.Getenv("SEMAPHORE_PORT")); err == nil && p > 0 && p < 65536 {
+		port = p
+	}
+	return fmt.Sprintf("127.0.0.1:%d", port)
 }
 
 // tracker holds the tray's view of the world between refreshes.
@@ -89,7 +106,8 @@ type tracker struct {
 	state    string
 	count    int
 	breathe  bool
-	update   string // newer release to point at, or ""
+	update   string                    // newer release to point at, or ""
+	remote   func(time.Time) []session // sessions other machines report
 }
 
 var updateFile = latestFile()
@@ -97,7 +115,11 @@ var updateFile = latestFile()
 func (t *tracker) refresh(now time.Time) {
 	hooks := readHooks(stateDir)
 	live, dead := readRegistry(registryDir, pidAlive)
-	ss, gone := buildSessions(hooks, live, dead, pidAlive, t.acked, now)
+	var remote []session
+	if t.remote != nil {
+		remote = t.remote(now)
+	}
+	ss, gone := buildSessions(hooks, live, dead, remote, pidAlive, t.acked, now)
 	for _, id := range gone {
 		for _, suffix := range []string{"", ".pending", ".meta", ".asked"} {
 			_ = os.Remove(filepath.Join(stateDir, id+suffix))
@@ -127,8 +149,19 @@ func (t *tracker) byID(id string) (session, bool) {
 	return session{}, false
 }
 
+// cliTracker is a tracker for --status and --open, which run beside the tray:
+// they read this machine's files themselves and ask the running tray which
+// other machines report to it.
+func cliTracker() (*tracker, []remoteHost) {
+	hosts, _ := fetchRemote(listenAddr())
+	return &tracker{
+		acked:  map[string]time.Time{},
+		remote: func(now time.Time) []session { return remoteSessions(hosts, now) },
+	}, hosts
+}
+
 func printStatus() {
-	t := &tracker{acked: map[string]time.Time{}}
+	t, hosts := cliTracker()
 	now := time.Now()
 	t.refresh(now)
 	cfg, _ := os.UserConfigDir()
@@ -136,15 +169,23 @@ func printStatus() {
 	if t.update != "" {
 		fmt.Printf("  update available: %s — %s\n", t.update, updateDocs)
 	}
+	for _, h := range hosts {
+		fmt.Printf("  %s (%s): reported %ds ago, %d session(s)\n", h.label(), h.report.host,
+			int(now.Sub(h.received)/time.Second), len(h.report.sessions))
+	}
 	for _, s := range t.sessions {
-		fmt.Printf("  %s   [%s]\n      click → %s\n", sessionLine(s, now), s.id, resolve(s, system, cfg))
+		click := resolve(s, system, cfg).String()
+		if s.remote != "" {
+			click = "marks it seen"
+		}
+		fmt.Printf("  %s   [%s]\n      click → %s\n", sessionLine(s, now), s.id, click)
 	}
 }
 
 // openSession does what clicking the session in the menu does; prefix is
 // the start of its id. It returns the process exit code.
 func openSession(prefix string) int {
-	t := &tracker{acked: map[string]time.Time{}}
+	t, _ := cliTracker()
 	t.refresh(time.Now())
 	var match []session
 	for _, s := range t.sessions {
@@ -166,7 +207,7 @@ func openSession(prefix string) int {
 	return 0
 }
 
-func onReady() {
+func onReady(remote *remoteStore) {
 	buildFrames()
 
 	// macOS: a non-empty title forces the status button into NSImageLeft, the
@@ -202,7 +243,10 @@ func onReady() {
 		}(i, it.ClickedCh)
 	}
 
-	t := &tracker{acked: map[string]time.Time{}}
+	t := &tracker{
+		acked:  map[string]time.Time{},
+		remote: func(now time.Time) []session { return remoteSessions(remote.live(now), now) },
+	}
 	shown := "" // state currently painted
 	frame := 0  // animation frame within the current state
 
@@ -370,6 +414,8 @@ func onReady() {
 				if ev.Op&(fsnotify.Remove|fsnotify.Rename) != 0 && (ev.Name == stateDir || ev.Name == registryDir) {
 					delete(watched, ev.Name) // directory itself went away; re-add on poll
 				}
+				settle.Reset(debounce)
+			case <-remote.changed:
 				settle.Reset(debounce)
 			case <-errs:
 			case <-settle.C:

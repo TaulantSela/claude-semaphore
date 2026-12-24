@@ -13,6 +13,9 @@ package main
 //     with a <session_id>.meta sidecar holding the agent's pid and cwd. Codex
 //     sessions, which have no registry, are described by these alone.
 //
+// Sessions on other machines (remote.go) join the list as their machines
+// report them; a session this machine knows itself is never listed twice.
+//
 // Display priority across sessions: red > fresh green > orange > idle. Green is
 // "fresh" for greenFresh after the turn ended, unless you mark it seen, so a
 // task that finished in one tab is not hidden by another tab that is still
@@ -82,6 +85,7 @@ type session struct {
 	breathe  bool      // orange that is actually doing something
 	pid      int       // the Claude Code process, when known
 	host     string    // registry entrypoint; "" for hook-only sessions
+	remote   string    // the machine it runs on, when not this one
 }
 
 // readHooks loads the plugin's per-session hook files.
@@ -184,11 +188,12 @@ func readRegistry(dir string, alive func(int) bool) (live map[string]regEntry, d
 	return live, dead
 }
 
-// buildSessions merges both sources into one list, sorted by display priority
-// then recency. gone lists hook-file session ids whose process is known to be
-// dead, so the caller can delete their files.
+// buildSessions merges both sources, and the sessions other machines report,
+// into one list, sorted by display priority then recency. gone lists hook-file
+// session ids whose process is known to be dead, so the caller can delete
+// their files.
 func buildSessions(hooks map[string]hookFile, live map[string]regEntry, regDead map[string]bool,
-	alive func(int) bool, acked map[string]time.Time, now time.Time) (ss []session, gone []string) {
+	remote []session, alive func(int) bool, acked map[string]time.Time, now time.Time) (ss []session, gone []string) {
 
 	for id, r := range live {
 		h, hasHook := hooks[id]
@@ -230,6 +235,17 @@ func buildSessions(hooks map[string]hookFile, live map[string]regEntry, regDead 
 			s.finished = true
 		}
 		ss = append(ss, s)
+	}
+
+	listed := make(map[string]bool, len(ss)+len(remote))
+	for _, s := range ss {
+		listed[s.id] = true
+	}
+	for _, s := range remote {
+		if !listed[s.id] {
+			listed[s.id] = true
+			ss = append(ss, s)
+		}
 	}
 
 	for i := range ss {

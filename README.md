@@ -2,7 +2,8 @@
 
 A traffic light for [Claude Code](https://claude.com/claude-code) in your
 system tray / menu bar — visible from **any** window, on macOS, Windows, and
-Linux. It works with [Codex](#codex) too.
+Linux. It works with [Codex](#codex) too, and with sessions on
+[machines you reach over ssh](#remote-machines-over-ssh).
 
 **▶ [See the live demo →](https://claude-semaphore.vercel.app/#demo)** — watch
 the tray states animate (red beats like a heart, orange breathes).
@@ -116,6 +117,57 @@ For Codex sessions:
   terminal) to the front; it does not open the chat itself yet.
 - Codex on Windows is not supported yet.
 
+## Remote machines over ssh
+
+Sessions on a machine you reach over ssh, such as a devbox in a VS Code
+Remote-SSH window or a terminal, can show in the tray on your computer, for
+Claude Code and Codex alike. That machine has no screen to show a tray on,
+so the plugin there skips the tray and sends its sessions to yours through
+the ssh connection.
+
+1. Install the plugin on the remote machine as above ([Claude Code](#install),
+   [Codex](#codex)); for Codex, trust its hooks there with `/hooks`.
+2. On your computer, add one line to that host's entry in `~/.ssh/config`:
+
+   ```
+   Host devbox
+     RemoteForward 47816 127.0.0.1:47816
+   ```
+
+   47816 is the port the tray listens on. The line makes it reachable from
+   the remote machine while you are connected.
+3. Reconnect: close the Remote-SSH window and open it again, or start a new
+   ssh session.
+
+The remote machine's sessions join the menu within a second of each change,
+tagged with its name, for example `🔴  api · devbox — needs your input`. The
+name is the machine's hostname up to the first dot; to show another, put it in
+`~/.claude/semaphore/.name` on that machine (`echo devbox >
+~/.claude/semaphore/.name`). When the connection drops, or either machine
+sleeps, its sessions leave the menu within 45 seconds and come back on their
+own once you reconnect.
+
+Good to know:
+
+- Clicking a remote session marks it seen; it does not bring its window
+  forward yet.
+- Only one ssh connection to a host can carry the port. A second one logs
+  `Warning: remote port forwarding failed for listen port 47816`, which is
+  harmless, but when the first one closes, the light from that host stops
+  until you reconnect. To make every connection share one link, add
+  `ControlMaster auto`, `ControlPath ~/.ssh/cm-%C` and `ControlPersist 10m` to
+  the host's entry.
+- While the tray is not running, ssh prints `connect_to 127.0.0.1 port 47816:
+  failed.` in the terminal that holds the forward. The remote machine then
+  tries only every few minutes.
+- A machine counts as having no screen when it runs Linux with neither
+  `DISPLAY` nor `WAYLAND_DISPLAY` set. Set `SEMAPHORE_FORWARD=1` to forward
+  anyway, or `0` to run a tray there.
+- Anything running on the remote machine can reach the forwarded port, and
+  so add rows to your menu. That is all it can do: the tray takes only
+  small, checked status reports there, and never opens or runs anything they
+  name.
+
 ## How it works
 
 Two small parts:
@@ -126,7 +178,9 @@ Two small parts:
    `~/.claude/semaphore/`, plus a sidecar with the session's process id,
    project folder and agent. Claude Code reads `plugin/hooks/hooks.json`;
    Codex reads `plugin/hooks/codex.json`, which `plugin/.codex-plugin/plugin.json`
-   points it to.
+   points it to. On a machine without a screen, `plugin/scripts/forward.sh`
+   sends those files to the tray on the computer you connect from instead,
+   at once on each change and every 15 seconds regardless.
 2. **The tray app** (`tray/`, a single static Go binary using
    [fyne.io/systray](https://github.com/fyne-io/systray)) watches that
    directory and shows the aggregate state within milliseconds of a change.
@@ -140,8 +194,9 @@ for everything else, including terminal sessions.
 
 Sessions whose process has exited are dropped, so a closed tab or a crash
 can't wedge the light; files without a process id (from older plugin
-versions) are ignored after 12 hours. No network, no telemetry — the tray
-reads local files, nothing else.
+versions) are ignored after 12 hours. No telemetry: the tray reads local
+files, takes status reports on 127.0.0.1 from your remote machines, and
+never connects anywhere itself.
 
 ## Jumping to a session
 
@@ -228,6 +283,9 @@ SEMAPHORE_LOG=/tmp/semaphore.log codex
 ```
 
 Each line shows the event, the agent, the tool and the state it produced.
+On a remote machine the log also shows each report sent to your computer;
+`--status` on your computer lists the remote machines it hears from and
+when each last reported.
 
 If the tray acts like an older version after an update (before 0.3.1,
 sessions starting together could leave the old tray running, so clicking a
@@ -251,8 +309,14 @@ Tests:
 ```bash
 (cd tray && go test ./...)   # session merging, priority, click targets
 tests/state_test.sh          # hook script scenarios
+tests/forward_test.sh        # forwarding from a machine without a screen (needs python3)
 tests/bootstrap_test.sh      # installing, updating and restarting the tray (needs cc)
 ```
+
+`SEMAPHORE_PORT=47817 ./claude-semaphore` runs a test build beside the
+installed tray. To feed it from a remote machine, connect with
+`ssh -R 47817:127.0.0.1:47817` and run the hooks there with
+`SEMAPHORE_PORT=47817`.
 
 Test the plugin without installing:
 

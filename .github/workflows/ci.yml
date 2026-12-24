@@ -68,10 +68,15 @@ jobs:
           done
 
       - name: Scripts parse
-        run: bash -n plugin/scripts/state.sh && bash -n plugin/scripts/bootstrap.sh
+        run: |
+          bash -n plugin/scripts/state.sh && bash -n plugin/scripts/bootstrap.sh &&
+            bash -n plugin/scripts/forward.sh
 
       - name: Hook scenarios
         run: tests/state_test.sh
+
+      - name: Forwarding scenarios
+        run: tests/forward_test.sh
 
       - name: Bootstrap scenarios
         run: tests/bootstrap_test.sh
