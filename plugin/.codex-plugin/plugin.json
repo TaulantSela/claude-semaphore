@@ -1,6 +1,6 @@
 {
   "name": "semaphore",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "System tray / menu bar traffic light for Codex: red = Codex needs your input, orange = working, green = task finished. Visible from any window on macOS and Linux.",
   "author": {
     "name": "Taulant Sela"
