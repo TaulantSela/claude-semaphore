@@ -142,13 +142,13 @@ func TestRemoteSessionsAreTaggedAndAgedByTheirOwnClock(t *testing.T) {
 		t.Fatalf("sessions = %+v", ss)
 	}
 	red, green := ss[0], ss[1]
-	if red.name != "hetzner · hoyo-devbox-taulant" || red.remote != "hoyo-devbox-taulant" || red.pid != 0 {
+	if red.name != "hetzner · Codex · hoyo-devbox-taulant" || red.remote != "hoyo-devbox-taulant" || red.agent != agentCodex || red.pid != 0 {
 		t.Errorf("red = %+v", red)
 	}
 	if !green.finished || !green.since.Equal(now.Add(-120*time.Second)) {
 		t.Errorf("green = %+v, want finished 2m before the report", green)
 	}
-	if got := sessionLine(green, now); got != "🟢  vercel · hoyo-devbox-taulant — finished 2m ago" {
+	if got := sessionLine(green, now); got != "🟢  vercel · Codex · hoyo-devbox-taulant — finished 2m ago" {
 		t.Errorf("row = %q", got)
 	}
 }
@@ -260,7 +260,7 @@ func TestReportsRoundTripOverTheTraysPort(t *testing.T) {
 		t.Fatalf("host = %+v", h)
 	}
 	ss := remoteSessions(hosts, time.Now())
-	if ss[1].name != "vercel · hoyo-devbox-taulant" || time.Since(ss[1].since) < 119*time.Second {
+	if ss[1].name != "vercel · Codex · hoyo-devbox-taulant" || time.Since(ss[1].since) < 119*time.Second {
 		t.Fatalf("sessions = %+v", ss)
 	}
 }

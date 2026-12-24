@@ -108,13 +108,15 @@ codex plugin add semaphore@claude-semaphore
 
 For Codex sessions:
 
+- The menu marks them, as in `🟠  bookslot · Codex — working`.
 - 🔴 means an approval dialog is open, or the turn ended with a plan-mode
   question that waits for your answer.
 - Codex reports your answer to a dialog at once: approving runs the command
   and the light turns 🟠; declining with Esc ends the turn and leaves ⚪️, as
   does pressing Esc while Codex works.
-- Clicking a Codex session brings the app that runs it (VS Code or the
-  terminal) to the front; it does not open the chat itself yet.
+- Clicking a Codex session opens its chat in the VS Code window that runs
+  it, or brings forward the terminal tab of a Codex CLI session
+  ([below](#jumping-to-a-session)).
 - Codex on Windows is not supported yet.
 
 ## Remote machines over ssh
@@ -206,6 +208,9 @@ Click a session in the menu to bring it to the front:
   tab, in the window that hosts it, whether or not that tab is already
   open. The first time, VS Code asks *Allow 'Claude Code' extension to open
   this URI?*; tick **Do not ask me again for this extension**.
+- **Codex in VS Code**: the thread's chat in the Codex panel of the window
+  that runs it. The first time, VS Code asks the same about the *Codex –
+  OpenAI’s coding agent* extension.
 - **Terminal and iTerm2** on macOS: the tab running the session. macOS asks
   once whether Claude Semaphore may control the terminal.
 - **Any other app** on macOS: the app running the session.
@@ -216,6 +221,12 @@ that hosts the session. It finds that window through the session's extension
 host, which keeps its window's log folder open (on Windows, through VS Code's
 logs instead). If it cannot tell the window, it only brings VS Code forward:
 any other window would open the session a second time.
+
+Codex works the same way with its extension's link,
+`vscode://openai.chatgpt/local/<thread id>`. Each VS Code window runs its
+own Codex app server, started by that window's extension host, and the
+thread's hooks run under it. A Codex CLI started in VS Code's terminal gets
+no link, since the panel would open its thread a second time.
 
 `claude-semaphore --status` shows where a click on each session goes, and
 `claude-semaphore --open <session id>` does what the click does.

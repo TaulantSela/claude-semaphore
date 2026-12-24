@@ -105,6 +105,7 @@ type tracker struct {
 	sessions []session
 	state    string
 	count    int
+	who      string // agentOf the sessions in state
 	breathe  bool
 	update   string                    // newer release to point at, or ""
 	remote   func(time.Time) []session // sessions other machines report
@@ -128,6 +129,7 @@ func (t *tracker) refresh(now time.Time) {
 	}
 	t.sessions = ss
 	t.state, t.count = aggregate(ss)
+	t.who = agentOf(ss, t.state)
 	t.breathe = anyBreathing(ss)
 	t.update = availableUpdate(updateFile, version, now)
 }
@@ -165,7 +167,7 @@ func printStatus() {
 	now := time.Now()
 	t.refresh(now)
 	cfg, _ := os.UserConfigDir()
-	fmt.Printf("%s — %s  (tray %s)\n", t.state, headline(t.state, t.count, len(t.sessions)), version)
+	fmt.Printf("%s — %s  (tray %s)\n", t.state, headline(t.state, t.count, len(t.sessions), t.who), version)
 	if t.update != "" {
 		fmt.Printf("  update available: %s — %s\n", t.update, updateDocs)
 	}
@@ -220,7 +222,7 @@ func onReady(remote *remoteStore) {
 		systray.SetTitle(" ")
 	}
 
-	header := systray.AddMenuItem(headline(stNone, 0, 0), "")
+	header := systray.AddMenuItem(headline(stNone, 0, 0, ""), "")
 	header.Disable()
 	slots := make([]*systray.MenuItem, maxSlots)
 	for i := range slots {
@@ -295,7 +297,7 @@ func onReady(remote *remoteStore) {
 		if t.state != shown {
 			shown, frame = t.state, 0 // restart the new state's animation
 		}
-		head := headline(t.state, t.count, len(t.sessions))
+		head := headline(t.state, t.count, len(t.sessions), t.who)
 		if head != tooltip {
 			tooltip = head
 			systray.SetTooltip(head)

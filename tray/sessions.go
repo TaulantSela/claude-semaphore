@@ -61,7 +61,12 @@ type hookFile struct {
 	mtime time.Time
 	pid   int
 	cwd   string
+	agent string
 }
+
+// agentCodex marks a Codex session. Claude Code's sessions say "claude", or
+// nothing when an older plugin version wrote them.
+const agentCodex = "codex"
 
 type regEntry struct {
 	PID             int    `json:"pid"`
@@ -83,9 +88,10 @@ type session struct {
 	since    time.Time // when the session entered its state (best effort)
 	finished bool      // the last turn ended normally (green, or green gone stale)
 	breathe  bool      // orange that is actually doing something
-	pid      int       // the Claude Code process, when known
+	pid      int       // the agent's process (claude or codex), when known
 	host     string    // registry entrypoint; "" for hook-only sessions
 	remote   string    // the machine it runs on, when not this one
+	agent    string    // agentCodex, or "" for Claude Code
 }
 
 // readHooks loads the plugin's per-session hook files.
@@ -143,6 +149,10 @@ func readHooks(dir string) map[string]hookFile {
 				h.pid, _ = strconv.Atoi(v)
 			case "cwd":
 				h.cwd = unescapeJSON(v)
+			case "agent":
+				if v == agentCodex {
+					h.agent = v
+				}
 			}
 		}
 		out[id] = h
@@ -227,7 +237,8 @@ func buildSessions(hooks map[string]hookFile, live map[string]regEntry, regDead 
 		if h.pid <= 0 && now.Sub(h.mtime) > staleAfter {
 			continue
 		}
-		s := session{id: id, name: displayName("", h.cwd, "", id), state: h.state, since: h.mtime, pid: h.pid}
+		s := session{id: id, name: rowName(displayName("", h.cwd, "", id), h.agent, ""),
+			state: h.state, since: h.mtime, pid: h.pid, agent: h.agent}
 		switch h.state {
 		case stOrange:
 			s.breathe = now.Sub(h.mtime) < activeWindow
@@ -302,12 +313,36 @@ func anyBreathing(ss []session) bool {
 	return false
 }
 
-// headline is the first menu line and the tooltip.
-func headline(state string, n, total int) string {
+// agentOf names the agent of the sessions in state: "Claude" or "Codex", or
+// "" when both have sessions in it.
+func agentOf(ss []session, state string) string {
+	who := ""
+	for _, s := range ss {
+		if s.state != state {
+			continue
+		}
+		name := "Claude"
+		if s.agent == agentCodex {
+			name = "Codex"
+		}
+		if who != "" && who != name {
+			return ""
+		}
+		who = name
+	}
+	return who
+}
+
+// headline is the first menu line and the tooltip. who is agentOf the
+// sessions in state.
+func headline(state string, n, total int, who string) string {
+	if who == "" && n <= 1 {
+		who = "Claude"
+	}
 	var s string
 	switch state {
 	case stRed:
-		s = "Claude needs your input"
+		s = who + " needs your input"
 		if n > 1 {
 			s = fmt.Sprintf("%d sessions need your input", n)
 		}
@@ -317,12 +352,15 @@ func headline(state string, n, total int) string {
 			s = fmt.Sprintf("%d tasks finished", n)
 		}
 	case stOrange:
-		s = "Claude is working…"
+		s = who + " is working…"
 		if n > 1 {
 			s = fmt.Sprintf("%d sessions working…", n)
 		}
 	case stIdle:
-		s = "Claude is idle"
+		s = who + " is idle"
+		if who == "" {
+			s = "Claude and Codex are idle"
+		}
 	default:
 		return "No active Claude sessions"
 	}
@@ -382,6 +420,19 @@ func displayName(regName, regCwd, hookCwd, id string) string {
 		return id[:8]
 	}
 	return id
+}
+
+// rowName is a session's name in the menu: its project, then "Codex" for a
+// Codex session, then the machine it runs on when that is not this one.
+func rowName(project, agent, machine string) string {
+	name := project
+	if agent == agentCodex {
+		name += " · Codex"
+	}
+	if machine != "" {
+		name += " · " + machine
+	}
+	return name
 }
 
 // disambiguate suffixes repeated names (two tabs in one folder) with a short id.

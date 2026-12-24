@@ -145,7 +145,7 @@ func TestPriorityAndCounts(t *testing.T) {
 	if got, n := aggregate(ss); got != stRed || n != 2 {
 		t.Fatalf("aggregate = %s/%d, want red/2", got, n)
 	}
-	if h := headline(stRed, 2, 4); h != "2 sessions need your input  (4 sessions)" {
+	if h := headline(stRed, 2, 4, agentOf(ss, stRed)); h != "2 sessions need your input  (4 sessions)" {
 		t.Errorf("headline = %q", h)
 	}
 	if ss[0].state != stRed || ss[len(ss)-1].state != stOrange {
@@ -218,5 +218,59 @@ func TestReadersParseFilesOnDisk(t *testing.T) {
 	}
 	if !dead["y"] || dead["w"] || len(dead) != 1 {
 		t.Errorf("dead = %v, want only y (w still runs in pid 13)", dead)
+	}
+}
+
+func TestCodexSessionsAreMarked(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"c1": "orange\n", "c1.meta": "pid=600\ncwd=/p/bookslot\nagent=codex\n",
+		"c2": "idle\n", "c2.meta": "pid=601\ncwd=/p/bookslot\nagent=claude\n",
+		"c3": "idle\n", "c3.meta": "pid=602\ncwd=/p/komshi\nagent=gemini\n", // unknown: Claude
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hooks := readHooks(dir)
+	if hooks["c1"].agent != agentCodex || hooks["c2"].agent != "" || hooks["c3"].agent != "" {
+		t.Fatalf("hooks = %+v", hooks)
+	}
+	names := map[string]string{}
+	for _, s := range build(hooks, nil) {
+		names[s.id] = s.name
+		if (s.id == "c1") != (s.agent == agentCodex) {
+			t.Errorf("%s: agent %q", s.id, s.agent)
+		}
+	}
+	// A Codex thread and a Claude session in one folder are told apart by
+	// the marker, not by short ids.
+	if names["c1"] != "bookslot · Codex" || names["c2"] != "bookslot" || names["c3"] != "komshi" {
+		t.Errorf("names = %v", names)
+	}
+}
+
+func TestHeadlineNamesTheAgent(t *testing.T) {
+	codex := func(state string) session { return session{state: state, agent: agentCodex} }
+	claude := func(state string) session { return session{state: state} }
+	cases := []struct {
+		ss   []session
+		want string
+	}{
+		{[]session{codex(stRed), claude(stOrange)}, "Codex needs your input  (2 sessions)"},
+		{[]session{claude(stRed)}, "Claude needs your input"},
+		{[]session{codex(stOrange)}, "Codex is working…"},
+		{[]session{codex(stIdle), codex(stIdle)}, "Codex is idle  (2 sessions)"},
+		{[]session{claude(stIdle), claude(stIdle)}, "Claude is idle  (2 sessions)"},
+		{[]session{codex(stIdle), claude(stIdle)}, "Claude and Codex are idle  (2 sessions)"},
+		{[]session{codex(stRed), claude(stRed), claude(stIdle)}, "2 sessions need your input  (3 sessions)"},
+		{[]session{codex(stGreen)}, "Task finished"},
+		{nil, "No active Claude sessions"},
+	}
+	for _, c := range cases {
+		state, n := aggregate(c.ss)
+		if got := headline(state, n, len(c.ss), agentOf(c.ss, state)); got != c.want {
+			t.Errorf("%+v: headline = %q, want %q", c.ss, got, c.want)
+		}
 	}
 }
