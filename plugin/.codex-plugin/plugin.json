@@ -1,0 +1,12 @@
+{
+  "name": "semaphore",
+  "version": "0.3.3",
+  "description": "System tray / menu bar traffic light for Codex: red = Codex needs your input, orange = working, green = task finished. Visible from any window on macOS and Linux.",
+  "author": {
+    "name": "Taulant Sela"
+  },
+  "repository": "https://github.com/TaulantSela/claude-semaphore",
+  "license": "MIT",
+  "keywords": ["tray", "menubar", "status", "traffic-light", "productivity", "codex"],
+  "hooks": "./hooks/codex.json"
+}

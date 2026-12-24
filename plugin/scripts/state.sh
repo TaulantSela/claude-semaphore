@@ -2,24 +2,30 @@
 # claude-semaphore state hook — writes per-session traffic-light state files
 # consumed by the claude-semaphore tray app.
 #
-# Usage: state.sh <action-hint>
-# Claude Code delivers the hook event JSON on stdin. The event name embedded
-# in the JSON (hook_event_name) takes precedence over the argv hint, so
-# behavior updates apply even to sessions that captured an older hooks.json.
+# Usage: state.sh <action-hint> [claude|codex]
+# Claude Code (hooks/hooks.json) and Codex (hooks/codex.json) deliver the hook
+# event JSON on stdin. The event name embedded in the JSON (hook_event_name)
+# takes precedence over the argv hint, so behavior updates apply even to
+# sessions that captured an older hooks file. The second argument says which
+# agent runs the hook; hooks.json leaves it out, meaning Claude Code.
 #
 # Files, in $SEMAPHORE_STATE_DIR (default ~/.claude/semaphore):
 #   <session_id>          one word: red | orange | green | idle
-#   <session_id>.meta     pid=<Claude Code pid>, cwd=<project dir>; lets the tray
-#                         drop sessions whose process died without SessionEnd
-#   <session_id>.pending  open permission dialogs, one "<agent> <tool>" per line
+#   <session_id>.meta     pid=<agent pid>, cwd=<project dir>, agent=<claude|codex>;
+#                         lets the tray drop sessions whose process died
+#                         without SessionEnd
+#   <session_id>.pending  open permission dialogs, one "<agent_id> <tool>" per
+#                         line ("main" for the main conversation)
+#   <session_id>.asked    Codex asked a question this turn; your next prompt
+#                         answers it
 #
 # The tray prefers Claude Code's own session registry (~/.claude/sessions)
 # where the host writes one; these files are the fallback and the only record
-# of "this turn finished" (green).
+# of "this turn finished" (green). Codex sessions have only these files.
 #
 # Runs on macOS, Linux, and Windows (Git Bash, which Claude Code requires
 # there anyway). Deliberately avoids jq, and keeps forks to a minimum because
-# Claude Code waits for this hook on every tool call.
+# the agent waits for this hook on every tool call.
 
 # Byte-wise matching is all we need, and bash's string operations on a large
 # payload are ~5x faster in the C locale than in a UTF-8 one.
@@ -27,6 +33,12 @@ export LC_ALL=C
 
 STATE_DIR="${SEMAPHORE_STATE_DIR:-$HOME/.claude/semaphore}"
 [ -d "$STATE_DIR" ] || mkdir -p "$STATE_DIR"
+
+HINT=${1:-}
+case ${2:-} in
+  codex) KIND=codex ;;
+  *)     KIND=claude ;;
+esac
 
 INPUT=$(cat 2>/dev/null)
 
@@ -64,6 +76,7 @@ EOF
 FILE="$STATE_DIR/$SESSION"
 PEND="$FILE.pending"
 META="$FILE.meta"
+ASKED="$FILE.asked"
 # Subagents report their own agent_id; the main conversation has none.
 AG=${AGENT:-main}
 CUR=
@@ -73,15 +86,16 @@ CUR=
 put() { printf '%s\n' "$2" > "$1.$$" && mv -f "$1.$$" "$1"; }
 set_state() { put "$FILE" "$1"; CUR=$1; }
 
-# The Claude Code process that ran this hook: the nearest ancestor that is
-# claude, the native installer's versioned binary (…/versions/2.1.204), or
-# node/bun (npm build). Usually that is $PPID itself, or its parent when the
-# hook runs under a `sh -c` wrapper; looking no further than that keeps a
-# Claude session launched from inside another one from claiming the outer
-# process. (CLAUDE_PID is no help: hooks only inherit it from whatever started
-# claude.) Skipped on Windows, where Git Bash cannot see native parent
-# processes; the tray then relies on the registry and a 12-hour staleness rule.
-claude_pid() {
+# The agent process that ran this hook: the nearest ancestor that is claude,
+# the native installer's versioned binary (…/versions/2.1.204), node/bun (npm
+# build), or codex (the CLI, or the app server behind Codex's VS Code
+# extension). Usually that is $PPID itself, or its parent when the hook runs
+# under a `sh -c` wrapper; looking no further than that keeps a session
+# launched from inside another one from claiming the outer process.
+# (CLAUDE_PID is no help: hooks only inherit it from whatever started claude.)
+# Skipped on Windows, where Git Bash cannot see native parent processes; the
+# tray then relies on the registry and a 12-hour staleness rule.
+host_pid() {
   case "$OSTYPE" in msys*|cygwin*|win*) return ;; esac
   local p=$PPID i=0 pp comm
   while [ "$i" -lt 3 ] && [ "${p:-0}" -gt 1 ]; do
@@ -90,7 +104,7 @@ $(ps -o ppid= -o comm= -p "$p" 2>/dev/null)
 PS
     [ -n "$pp" ] || return
     case "${comm##*/}" in
-      claude|claude.exe|node|bun|[0-9]*.[0-9]*.[0-9]*) echo "$p"; return ;;
+      claude|claude.exe|codex|codex.exe|node|bun|[0-9]*.[0-9]*.[0-9]*) echo "$p"; return ;;
     esac
     p=$pp; i=$((i + 1))
   done
@@ -103,7 +117,8 @@ PS
 # correlation key available. Keying by agent lets a subagent keep working
 # without wiping a dialog another agent is still showing.
 pend_add()   { printf '%s %s\n' "$AG" "$1" >> "$PEND"; }
-pend_clear() { rm -f "$PEND"; }
+# Forget every open dialog, and a Codex question still waiting for an answer.
+pend_clear() { rm -f "$PEND" "$ASKED"; }
 pend_empty() { [ ! -s "$PEND" ]; }
 # Drop the FIRST "<agent> <tool>" line; succeed only if one was dropped, so
 # two parallel dialogs for the same tool must each be answered.
@@ -123,8 +138,9 @@ pend_drop_agent() {
 
 # Record which process owns this session, once.
 if [ ! -f "$META" ] && [ "$EVENT" != SessionEnd ]; then
-  put "$META" "pid=$(claude_pid)
-cwd=$CWD"
+  put "$META" "pid=$(host_pid)
+cwd=$CWD
+agent=$KIND"
 fi
 
 # Map to an action: prefer the real event name, fall back to the argv hint.
@@ -148,9 +164,12 @@ case "$EVENT" in
   # until the next prompt there; registry hosts (VS Code) clear it at once.
   PermissionRequest) ACTION=permreq ;;
   Notification|Elicitation) ACTION=attention ;;
+  # Codex only (hooks/codex.json): Esc ends the turn without a Stop, whether a
+  # command was running or an approval dialog was open (Esc is how you decline).
+  Interrupt)         ACTION=interrupt ;;
   Stop|StopFailure)  ACTION=done ;;
   SessionEnd)        ACTION=end ;;
-  *)                 ACTION="$1" ;;
+  *)                 ACTION=$HINT ;;
 esac
 
 # After the main turn has ended (green), a background subagent's tool calls
@@ -167,18 +186,25 @@ case "$ACTION" in
     set_state orange
     ;;
   pre)
-    # AskUserQuestion is Claude showing a question dialog — that is "waiting
-    # on you", not "working". Any other new tool call proves this agent is
-    # unblocked; red clears only when no other agent still has a dialog open.
-    # (PreToolUse always precedes its own call's PermissionRequest, so this
-    # cannot drop a dialog that is about to open.)
-    if [ "$TOOL" = AskUserQuestion ]; then
-      pend_add AskUserQuestion
-      set_state red
-    else
-      pend_drop_agent
-      if pend_empty && ! sub_after_done; then set_state orange; fi
-    fi
+    # A question dialog (Claude's AskUserQuestion, Codex's request_user_input)
+    # is "waiting on you", not "working". Any other new tool call proves this
+    # agent is unblocked; red clears only when no other agent still has a
+    # dialog open. (PreToolUse always precedes its own call's
+    # PermissionRequest, so this cannot drop a dialog that is about to open.)
+    case "$TOOL" in
+      AskUserQuestion|request_user_input)
+        pend_add "$TOOL"
+        set_state red
+        ;;
+      *)
+        # Codex's plan-mode question (request_user_input_async) returns at
+        # once and the turn ends with Stop while the question waits for your
+        # next prompt, so remember it for Stop.
+        [ "$TOOL" = request_user_input_async ] && : > "$ASKED"
+        pend_drop_agent
+        if pend_empty && ! sub_after_done; then set_state orange; fi
+        ;;
+    esac
     ;;
   post)
     # The gated tool of an approved dialog completing is the only proof the
@@ -235,12 +261,14 @@ case "$ACTION" in
     ;;
   done)
     # Stop, or StopFailure (an API error ended the turn): either way the turn
-    # is over and the result — or the error — is waiting for you.
+    # is over and the result — or the error — is waiting for you. A turn that
+    # asked Codex's plan-mode question is waiting for your answer instead.
+    if [ -e "$ASKED" ]; then NEXT=red; else NEXT=green; fi
     pend_clear
-    set_state green
+    set_state "$NEXT"
     ;;
   end)
-    rm -f "$FILE" "$PEND" "$META"
+    rm -f "$FILE" "$PEND" "$META" "$ASKED"
     CUR=
     ;;
 esac
