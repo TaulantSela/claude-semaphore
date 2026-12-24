@@ -82,6 +82,9 @@ editor_windows() {
   EXTHOSTS=
   [ -r /proc/self/stat ] || return 0
   local pid conn
+  # Each pid with its latest connection, as a later run of the server may
+  # have reused it. Nothing may follow the lookup in the here-document below:
+  # a comment there would be text, at the end of the last pid's line.
   while read -r pid conn; do
     [ -n "$pid" ] && [ -d "/proc/$pid" ] || continue
     case "$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)" in
@@ -91,7 +94,7 @@ editor_windows() {
   done <<EOF
 $(sed -n 's/.*]\[\([0-9a-f]\{8\}\)]\[ExtensionHostConnection] <\([0-9][0-9]*\)> Launched Extension Host Process.*/\2 \1/p' \
     "$HOME"/.*-server*/data/logs/*/remoteagent.log 2>/dev/null |
-    awk '{ c[$1] = $2 } END { for (p in c) print p, c[p] }') # a reused pid: its latest
+    awk '{ c[$1] = $2 } END { for (p in c) print p, c[p] }')
 EOF
 }
 

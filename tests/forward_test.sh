@@ -258,8 +258,9 @@ EOF
     printf 'orange\n' > "$SEMAPHORE_STATE_DIR/$1"
     printf 'pid=%s\ncwd=/home/me/%s\nagent=codex\n' "$2" "$1" > "$SEMAPHORE_STATE_DIR/$1.meta"
   }
-  # field SESSION KEY: that field of the session in the latest report.
-  field() { latest | awk -v s="$1" -v k="$2" '$1 == "session" { cur = $2 } $1 == k && cur == s { print $2 }'; }
+  # field SESSION KEY: that field of the session in the latest report, all of
+  # it after the key.
+  field() { latest | awk -v s="$1" -v k="$2" '$1 == "session" { cur = $2 } $1 == k && cur == s { sub(/^[^ ]* /, ""); print }'; }
 
   python3 "$W/node.py" --type=extensionHost "$W/git.sock" "$W/panel.pid" &
   EXT=$!
@@ -319,6 +320,19 @@ EOF
   else
     echo "  skip  no tmux"
   fi
+
+  # A log that names one extension host makes its line the last one the
+  # lookup reads, where stray text would cling to the connection.
+  rm -rf "$LOGS/20261201T090000"
+  printf '%s\n' \
+    "2026-12-24 12:11:34.081 [info] [<unknown>][fd88b6e6][ExtensionHostConnection] <$EXT> Launched Extension Host Process." \
+    > "$LOGS/20261224T121134/remoteagent.log"
+  kill "$(forwarder)" 2>/dev/null
+  eventually "the forwarder stops again" '[ ! -e "$LOCK" ]'
+  HOME=$W/home cx UserPromptSubmit
+  eventually "a log that names one window: the report lists exactly it" 'latest | grep -qx "windows fd88b6e6"'
+  check "and every session in it names exactly that window" \
+    '[ -n "$(latest | grep "^window ")" ] && [ -z "$(latest | grep "^window " | grep -vx "window fd88b6e6")" ]'
 fi
 
 echo
