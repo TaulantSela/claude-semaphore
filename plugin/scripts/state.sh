@@ -18,6 +18,9 @@
 #                         line ("main" for the main conversation)
 #   <session_id>.asked    Codex asked a question this turn; your next prompt
 #                         answers it
+#   .forward/             on a machine without a screen: forward.sh, which
+#                         sends these files to the tray on the computer you
+#                         connect from over ssh
 #
 # The tray prefers Claude Code's own session registry (~/.claude/sessions)
 # where the host writes one; these files are the fallback and the only record
@@ -278,5 +281,39 @@ esac
 if [ -n "${SEMAPHORE_LOG:-}" ]; then
   printf '%s %s %-18s %-10s %-16s -> %-6s %s\n' "$(date +%H:%M:%S)" "${SESSION:0:8}" \
     "$EVENT" "$AG" "${TOOL:--}" "${CUR:-gone}" "$(cat "$META" 2>/dev/null | tr '\n' ' ')" >> "$SEMAPHORE_LOG"
+fi
+
+# A machine without a screen (a devbox you reach over ssh) has no tray of its
+# own. There forward.sh sends these files to the tray on the computer you
+# connect from, through an ssh RemoteForward of the tray's port: wake the
+# running forwarder, or start one when the port answers. Linux with neither
+# DISPLAY nor WAYLAND_DISPLAY counts as screenless; SEMAPHORE_FORWARD=1 or 0
+# overrides that.
+forwarding() {
+  case ${SEMAPHORE_FORWARD:-} in
+    1) return 0 ;;
+    0) return 1 ;;
+  esac
+  case $OSTYPE in linux*) ;; *) return 1 ;; esac
+  [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]
+}
+if forwarding; then
+  FWD="$STATE_DIR/.forward"
+  FPID=
+  { read -r FPID < "$FWD/pid"; } 2>/dev/null
+  if [ -n "$FPID" ] && kill -0 "$FPID" 2>/dev/null; then
+    # One byte down its pipe wakes it; opened read-write, the pipe never blocks.
+    [ -p "$FWD/poke" ] && printf . 2>/dev/null 7<>"$FWD/poke" >&7
+  elif { exec 7<>"/dev/tcp/127.0.0.1/${SEMAPHORE_PORT:-47816}"; } 2>/dev/null; then
+    exec 7<&-
+    case $0 in */*) FDIR=${0%/*} ;; *) FDIR=. ;; esac
+    # Its own session, so it outlives this hook (Codex ends a hook's process
+    # group only when the hook times out).
+    if command -v setsid >/dev/null 2>&1; then
+      setsid bash "$FDIR/forward.sh" </dev/null >/dev/null 2>&1 &
+    else
+      nohup bash "$FDIR/forward.sh" </dev/null >/dev/null 2>&1 &
+    fi
+  fi
 fi
 exit 0

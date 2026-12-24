@@ -25,6 +25,8 @@ export FAKE_RELEASES="$W/releases"
 export FAKE_CURL_LOG="$W/curl.log"
 export FAKE_CURL_DELAY=0
 export FAKE_LATEST= # version GitHub's /releases/latest redirects to; empty = fails
+# A CI runner has no screen; the "no screen" scenarios below unset this.
+export SEMAPHORE_FORWARD=0
 mkdir -p "$HOME/Library/LaunchAgents" "$FAKE_RELEASES" "$W/stubs" "$W/plugin/scripts" "$W/plugin/.claude-plugin"
 : > "$FAKE_LOG"
 
@@ -224,6 +226,23 @@ check "a failed check keeps what it knew" "$(cat "$TRAYDIR/.latest")" 0.3.9
 rm -f "$TRAYDIR/.update-check"; : > "$FAKE_CURL_LOG"
 SEMAPHORE_NO_UPDATE_CHECK=1 FAKE_LATEST=0.4.0 bootstrap
 check "SEMAPHORE_NO_UPDATE_CHECK=1 turns it off" "$(checks)" 0
+
+echo "no screen"
+pkill -f "$TRAY_RE"; sleep 0.3
+rm -rf "$TRAYDIR"; : > "$FAKE_CURL_LOG"
+plugin_version 0.3.2
+SEMAPHORE_FORWARD=1 bootstrap; settle
+check "SEMAPHORE_FORWARD=1: no tray here, its hooks forward" "$(running_version)" none
+check "nothing downloaded or looked up" "$(wc -l < "$FAKE_CURL_LOG" | tr -d ' ')" 0
+check "no folder made" "$([ -e "$TRAYDIR" ] && echo made || echo none)" none
+(unset SEMAPHORE_FORWARD DISPLAY WAYLAND_DISPLAY; bootstrap); settle
+if [ "$OS" = linux ]; then
+  check "Linux without a display installs nothing" "$(running_version)" none
+  (unset SEMAPHORE_FORWARD; DISPLAY=:0 bootstrap); settle
+  check "Linux with a display installs the tray" "$(running_version)" 0.3.2
+else
+  check "macOS needs no DISPLAY to install the tray" "$(running_version)" 0.3.2
+fi
 
 echo
 [ "$FAILS" = 0 ] && echo "all passed" || { echo "$FAILS failed"; exit 1; }
