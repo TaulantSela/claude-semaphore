@@ -227,3 +227,77 @@ func TestSessionsCarryTheirProcess(t *testing.T) {
 		}
 	}
 }
+
+// fakeCodexServer is the path of the codex binary Codex's VS Code extension
+// ships and starts as its app server.
+const fakeCodexServer = "/Users/me/.vscode/extensions/openai.chatgpt-26.1218.51550-darwin-arm64/bin/macos-aarch64/codex"
+
+func TestCodexThreadOpensInItsOwnWindow(t *testing.T) {
+	app, exthost := fakeVSCode(t)
+	p := fakeProcs(map[int]fakeProc{
+		600: {ppid: 400, exe: fakeCodexServer},
+		400: {ppid: 100, exe: exthost},
+		100: {ppid: 1, exe: filepath.Join(app, "Contents", "MacOS", "Code")},
+	}, map[int][]string{
+		400: {"/Users/me/Library/Application Support/Code/logs/20261223T181255/window2/exthost/exthost.log"},
+	}, nil)
+	got := resolve(session{id: sid, pid: 600, agent: agentCodex}, p, "")
+	want := "vscode://openai.chatgpt/local/" + sid + "?windowId=2"
+	if got.url != want || got.app != app || got.window != 2 {
+		t.Fatalf("target = %+v, want url %s in %s", got, want, app)
+	}
+}
+
+func TestCodexThreadWithoutAKnownWindowGetsNoLink(t *testing.T) {
+	app, exthost := fakeVSCode(t)
+	p := fakeProcs(map[int]fakeProc{600: {ppid: 400, exe: fakeCodexServer}, 400: {ppid: 100, exe: exthost}}, nil, nil)
+	got := resolve(session{id: sid, pid: 600, agent: agentCodex}, p, t.TempDir())
+	if got.url != "" || got.app != app {
+		t.Fatalf("target = %+v, want just the app %s", got, app)
+	}
+}
+
+// The Codex CLI in VS Code's terminal: its shell's parent, the terminal's
+// pty host, lives in the editor's bundle too, and its window is known. The
+// panel there would load the CLI's thread a second time, so no link.
+func TestCodexCLIInAnEditorTerminalGetsNoLink(t *testing.T) {
+	app, exthost := fakeVSCode(t)
+	ptyHost := filepath.Join(app, "Contents", "Frameworks", "Code Helper.app", "Contents", "MacOS", "Code Helper")
+	p := fakeProcs(map[int]fakeProc{
+		600: {ppid: 590, exe: "/opt/homebrew/bin/codex"},
+		590: {ppid: 580, exe: "/bin/zsh"},
+		580: {ppid: 100, exe: ptyHost},
+		400: {ppid: 100, exe: exthost},
+		100: {ppid: 1, exe: filepath.Join(app, "Contents", "MacOS", "Code")},
+	}, map[int][]string{
+		580: {"/a/logs/r/window2/exthost/exthost.log"},
+		400: {"/a/logs/r/window2/exthost/exthost.log"},
+	}, map[int]string{600: "/dev/ttys009"})
+	got := resolve(session{id: sid, pid: 600, agent: agentCodex}, p, "")
+	if got.url != "" || got.app != app || got.tty != "/dev/ttys009" {
+		t.Fatalf("target = %+v, want the editor and the CLI's tty, no link", got)
+	}
+}
+
+func TestCodexCLIGoesToItsTerminalTab(t *testing.T) {
+	iterm := "/Applications/iTerm.app"
+	p := fakeProcs(map[int]fakeProc{
+		600: {ppid: 590, exe: "/opt/homebrew/bin/codex"},
+		590: {ppid: 580, exe: "/bin/zsh"},
+		580: {ppid: 1, exe: iterm + "/Contents/MacOS/iTerm2"},
+	}, nil, map[int]string{600: "/dev/ttys004"})
+	got := resolve(session{id: sid, pid: 600, agent: agentCodex}, p, "")
+	if got.app != iterm || got.tty != "/dev/ttys004" || got.url != "" {
+		t.Fatalf("target = %+v", got)
+	}
+}
+
+// Threads the Codex CLI's managed app-server daemon runs have no window or
+// tab of their own.
+func TestCodexDaemonThreadGoesNowhere(t *testing.T) {
+	daemon := "/Users/me/.codex/packages/app-server-daemon/releases/0.180.0-aarch64-apple-darwin/bin/codex"
+	p := fakeProcs(map[int]fakeProc{600: {ppid: 590, exe: daemon}, 590: {ppid: 1, exe: daemon}}, nil, nil)
+	if got := resolve(session{id: sid, pid: 600, agent: agentCodex}, p, ""); got != (target{}) {
+		t.Fatalf("target = %+v, want nothing", got)
+	}
+}

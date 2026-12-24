@@ -13,6 +13,13 @@ package main
 //     window's log folder (<user data>/logs/<run>/window<N>/exthost/) open,
 //     or, where open files cannot be listed, from the renderer log line that
 //     recorded the extension host's pid.
+//   - Codex in VS Code and its forks. The Codex extension handles
+//     <scheme>://openai.chatgpt/<route> by showing that route in its panel,
+//     and /local/<thread id> is a thread's chat. Each window's extension host
+//     starts its own codex app server, and the hooks of every thread in that
+//     window run under it, so the app server's parent tells the window. The
+//     same rule as for Claude Code holds: no window id, no link, because
+//     another window would load the thread as a second copy.
 //   - Terminal and iTerm2 on macOS: the tab whose tty runs the session.
 //   - Anything else on macOS: the app that hosts the session.
 //
@@ -33,7 +40,10 @@ import (
 	"time"
 )
 
-const claudeExtension = "anthropic.claude-code"
+const (
+	claudeExtension = "anthropic.claude-code"
+	codexExtension  = "openai.chatgpt"
+)
 
 // target is where a session lives and how to bring it forward.
 type target struct {
@@ -106,6 +116,21 @@ func resolve(s session, p procs, userConfig string) target {
 				t.window = n
 				t.url = fmt.Sprintf("%s://%s/open?session=%s&windowId=%d",
 					ed.scheme, claudeExtension, url.QueryEscape(s.id), n)
+			}
+			return t
+		}
+	}
+	if s.agent == agentCodex && len(chain) > 0 {
+		// Only the direct parent counts. The Codex CLI's parent is a shell,
+		// and in an editor's integrated terminal that shell's parent is an
+		// editor process too, but the panel there would load the CLI's
+		// thread as a second copy.
+		if ed, ok := editorOf(chain[0].exe); ok {
+			t := target{app: ed.app}
+			if n := windowOf(chain[0].pid, ed, p, userConfig); n > 0 {
+				t.window = n
+				t.url = fmt.Sprintf("%s://%s/local/%s?windowId=%d",
+					ed.scheme, codexExtension, url.PathEscape(s.id), n)
 			}
 			return t
 		}

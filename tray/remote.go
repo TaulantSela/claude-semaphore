@@ -257,12 +257,17 @@ func remoteSessions(hosts []remoteHost, now time.Time) []session {
 	for _, h := range hosts {
 		label := h.label()
 		for _, r := range h.report.sessions {
+			agent := ""
+			if r.agent == agentCodex {
+				agent = agentCodex
+			}
 			s := session{
 				id:     r.id,
-				name:   printable(displayName("", unescapeJSON(r.cwd), "", r.id), 64) + " · " + label,
+				name:   rowName(printable(displayName("", unescapeJSON(r.cwd), "", r.id), 64), agent, label),
 				state:  r.state,
 				since:  h.received.Add(-r.age),
 				remote: label,
+				agent:  agent,
 			}
 			switch r.state {
 			case stOrange:
