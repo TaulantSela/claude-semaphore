@@ -113,6 +113,48 @@ PS
   done
 }
 
+# Codex can run a CLI's chats in a background app server that serves every
+# CLI (codex app-server --managed-daemon) instead of in the CLI itself. The
+# hooks then run under that server, which outlives every chat and has no
+# terminal, so as the session's pid it would tell the tray neither when the
+# chat's CLI closed nor where its terminal is. The CLI is the codex process
+# that has a terminal and runs in the chat's folder: when exactly one does,
+# the session is its. $1 is the codex process host_pid found.
+codex_client() {
+  local daemon=$1 pid tty comm list= found= n=0 line cur=
+  case "$(ps -o args= -p "$daemon" 2>/dev/null)" in
+    *" app-server "*--managed-daemon*|*" app-server "*--listen*) ;;
+    *) echo "$daemon"; return ;;
+  esac
+  if [ -n "$CWD" ]; then
+    while read -r pid tty comm; do
+      [ "${comm##*/}" = codex ] && [ "$pid" != "$daemon" ] || continue
+      case $tty in ''|'?'|'??') continue ;; esac
+      list="$list $pid"
+    done <<PS
+$(ps -A -o pid= -o tty= -o comm= 2>/dev/null)
+PS
+  fi
+  if [ -z "$list" ]; then
+    :
+  elif [ -d /proc/self ]; then
+    for pid in $list; do
+      if [ "$(readlink "/proc/$pid/cwd" 2>/dev/null)" = "$CWD" ]; then found=$pid; n=$((n + 1)); fi
+    done
+  else
+    # macOS: lsof prints "p<pid>", then "n<path>" for that process's folder.
+    while IFS= read -r line; do
+      case $line in
+        p*) cur=${line#p} ;;
+        n*) if [ "${line#n}" = "$CWD" ]; then found=$cur; n=$((n + 1)); fi ;;
+      esac
+    done <<LSOF
+$("$(command -v lsof 2>/dev/null || echo /usr/sbin/lsof)" -w -a -d cwd -Fn -p "$(printf '%s' "${list# }" | tr ' ' ',')" 2>/dev/null)
+LSOF
+  fi
+  if [ "$n" = 1 ]; then echo "$found"; else echo "$daemon"; fi
+}
+
 # Ledger of permission dialogs that are currently open, one "<agent> <tool>"
 # per line. Claude Code fires no "permission granted" event, so an approved
 # dialog is only observable as the PostToolUse of the tool it was gating, and
@@ -141,7 +183,9 @@ pend_drop_agent() {
 
 # Record which process owns this session, once.
 if [ ! -f "$META" ] && [ "$EVENT" != SessionEnd ]; then
-  put "$META" "pid=$(host_pid)
+  HOST=$(host_pid)
+  [ "$KIND" = codex ] && [ -n "$HOST" ] && HOST=$(codex_client "$HOST")
+  put "$META" "pid=$HOST
 cwd=$CWD
 agent=$KIND"
 fi

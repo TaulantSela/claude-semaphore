@@ -45,6 +45,31 @@ func openFiles(int) []string { return nil }
 
 func ttyOf(int) string { return "" }
 
+// runningExes lists the executables of the running processes, one entry per
+// program name.
+func runningExes() []string {
+	snap, err := syscall.CreateToolhelp32Snapshot(syscall.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil
+	}
+	defer syscall.CloseHandle(snap)
+	var e syscall.ProcessEntry32
+	e.Size = uint32(unsafe.Sizeof(e))
+	var exes []string
+	seen := map[string]bool{}
+	for err = syscall.Process32First(snap, &e); err == nil; err = syscall.Process32Next(snap, &e) {
+		name := syscall.UTF16ToString(e.ExeFile[:])
+		if seen[name] {
+			continue
+		}
+		if p := exePath(int(e.ProcessID)); p != "" {
+			seen[name] = true
+			exes = append(exes, p)
+		}
+	}
+	return exes
+}
+
 func jump(t target) error {
 	if t.url == "" {
 		return nil

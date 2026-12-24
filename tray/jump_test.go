@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 )
 
@@ -299,5 +300,108 @@ func TestCodexDaemonThreadGoesNowhere(t *testing.T) {
 	p := fakeProcs(map[int]fakeProc{600: {ppid: 590, exe: daemon}, 590: {ppid: 1, exe: daemon}}, nil, nil)
 	if got := resolve(session{id: sid, pid: 600, agent: agentCodex}, p, ""); got != (target{}) {
 		t.Fatalf("target = %+v, want nothing", got)
+	}
+}
+
+// remoteEditor lays out VS Code with the current run's windows, each of which
+// logged the connection given for it, as VS Code logs a Remote-SSH window's
+// extension host socket. Its processes are all the tray sees running.
+func remoteEditor(t *testing.T, logged map[int]string) (cfg, app string, p procs) {
+	app, exthost := fakeVSCode(t)
+	cfg = t.TempDir()
+	logs := filepath.Join(cfg, "Code", "logs")
+	// An older run, whose window 3 had the same connection.
+	writeFile(t, filepath.Join(logs, "20261201T080000", "window3", "renderer.log"),
+		"Creating a socket (renderer-ExtensionHost-2231aaf3-0000-0000-0000-000000000000)...\n")
+	for n, conn := range logged {
+		writeFile(t, filepath.Join(logs, "20261218T111531", "window"+strconv.Itoa(n), "renderer.log"),
+			"2026-12-24 17:29:33.100 [info] Creating a socket (renderer-ExtensionHost-"+conn+"-a8bb-4dc8-9cd8-c1d470279cf2)...\n")
+	}
+	p = procs{exes: func() []string {
+		return []string{"/sbin/launchd", exthost, filepath.Join(app, "Contents", "MacOS", "Code"), "/usr/bin/ssh"}
+	}}
+	return cfg, app, p
+}
+
+const thread = "01a2a8e5-debd-7263-8042-21a067d55f9c"
+
+func TestRemoteCodexChatOpensInItsWindow(t *testing.T) {
+	cfg, app, p := remoteEditor(t, map[int]string{10: "fd88b6e6", 11: "2231aaf3"})
+	s := session{id: thread, remote: "devbox", agent: agentCodex, via: viaPanel, window: "2231aaf3",
+		windows: []string{"2231aaf3", "fd88b6e6"}}
+	got := resolve(s, p, cfg)
+	want := "vscode://openai.chatgpt/local/" + thread + "?windowId=11"
+	if got.url != want || got.app != app || got.window != 11 || got.front {
+		t.Fatalf("target = %+v, want %s", got, want)
+	}
+	if s := got.String(); s != "Visual Studio Code, window 11" {
+		t.Errorf("String() = %q", s)
+	}
+}
+
+func TestRemoteClaudeChatOpensInItsWindow(t *testing.T) {
+	cfg, _, p := remoteEditor(t, map[int]string{11: "2231aaf3"})
+	s := session{id: sid, remote: "devbox", via: viaPanel, window: "2231aaf3"}
+	want := "vscode://anthropic.claude-code/open?session=" + sid + "&windowId=11"
+	if got := resolve(s, p, cfg); got.url != want {
+		t.Fatalf("url = %q, want %q", got.url, want)
+	}
+}
+
+// No link selects a terminal; one the Git extension ignores still brings the
+// window to the front.
+func TestRemoteTerminalBringsItsWindowToTheFront(t *testing.T) {
+	cfg, _, p := remoteEditor(t, map[int]string{10: "fd88b6e6", 11: "2231aaf3"})
+	s := session{id: thread, remote: "devbox", agent: agentCodex, via: viaTerminal, window: "fd88b6e6",
+		windows: []string{"2231aaf3", "fd88b6e6"}}
+	got := resolve(s, p, cfg)
+	if got.url != "vscode://vscode.git/semaphore?windowId=10" || got.window != 10 || !got.front {
+		t.Fatalf("target = %+v", got)
+	}
+	if s := got.String(); s != "Visual Studio Code, window 10, to the front" {
+		t.Errorf("String() = %q", s)
+	}
+}
+
+// A terminal started before its window was reloaded has lost its window, but
+// a machine with one window has only one place to be.
+func TestRemoteTerminalFallsBackToTheMachinesOnlyWindow(t *testing.T) {
+	cfg, _, p := remoteEditor(t, map[int]string{11: "2231aaf3"})
+	s := session{id: thread, remote: "devbox", agent: agentCodex, via: viaTerminal, windows: []string{"2231aaf3"}}
+	if got := resolve(s, p, cfg); got.window != 11 || !got.front {
+		t.Fatalf("one window: target = %+v, want window 11", got)
+	}
+	s.windows = []string{"2231aaf3", "fd88b6e6"}
+	if got := resolve(s, p, cfg); got != (target{}) {
+		t.Fatalf("two windows: target = %+v, want nowhere", got)
+	}
+}
+
+func TestRemoteSessionWithoutAWindowHereGoesNowhere(t *testing.T) {
+	cfg, _, p := remoteEditor(t, map[int]string{10: "2231aaf3", 11: "2231aaf3", 12: "fd88b6e6"})
+	for name, s := range map[string]session{
+		"not logged here":       {id: thread, remote: "devbox", agent: agentCodex, via: viaPanel, window: "deadbeef"},
+		"logged by two windows": {id: thread, remote: "devbox", agent: agentCodex, via: viaPanel, window: "2231aaf3"},
+		"not in an editor":      {id: thread, remote: "devbox", agent: agentCodex, window: "fd88b6e6"},
+		"panel, window unknown": {id: thread, remote: "devbox", agent: agentCodex, via: viaPanel, windows: []string{"fd88b6e6"}},
+	} {
+		if got := resolve(s, p, cfg); got != (target{}) {
+			t.Errorf("%s: target = %+v, want nowhere", name, got)
+		}
+	}
+	// No editor running here at all.
+	s := session{id: thread, remote: "devbox", agent: agentCodex, via: viaPanel, window: "fd88b6e6"}
+	if got := resolve(s, procs{exes: func() []string { return []string{"/usr/bin/ssh"} }}, cfg); got != (target{}) {
+		t.Errorf("no editor: target = %+v", got)
+	}
+}
+
+// The id comes from the far machine: one that is not shaped like a session id
+// never goes into a link, so the click only brings the window forward.
+func TestRemoteChatWithAnOddIDOnlyComesToTheFront(t *testing.T) {
+	cfg, _, p := remoteEditor(t, map[int]string{11: "2231aaf3"})
+	s := session{id: "x?windowId=1&y", remote: "devbox", agent: agentCodex, via: viaPanel, window: "2231aaf3"}
+	if got := resolve(s, p, cfg); got.url != "vscode://vscode.git/semaphore?windowId=11" || !got.front {
+		t.Fatalf("target = %+v", got)
 	}
 }

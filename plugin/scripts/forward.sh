@@ -17,6 +17,11 @@
 # last one gone. It also deletes the files of sessions whose process died
 # without SessionEnd, which the tray does on the machine it runs on.
 #
+# On Linux each session also says where it shows in an editor window that
+# works on this machine (VS Code's Remote-SSH): its agent's panel or the
+# window's integrated terminal, so clicking it brings that window forward on
+# your computer. See editor_windows.
+#
 # In the state directory (default ~/.claude/semaphore):
 #   .forward/   the lock: pid (this process) and poke (a named pipe)
 #   .name       optional: the name the tray shows for this machine instead
@@ -63,20 +68,145 @@ else
   mtimes() { stat -f '%m %N' -- "$@" 2>/dev/null; }
 fi
 
+# Editor windows on this machine, so the tray can bring a session forward.
+# The server of VS Code (and of its forks) that a Remote-SSH window talks to
+# logs, for each window, the connection and the extension host it starts:
+#
+#   [<address>][<connection>][ExtensionHostConnection] <pid> Launched Extension Host Process.
+#
+# and the editor on the computer you connect from logs the same connection in
+# that window's log. EXTHOSTS holds "<pid> <connection>" for each extension
+# host still running. Linux only (/proc); elsewhere it stays empty and the
+# sessions go out without a window.
+editor_windows() {
+  EXTHOSTS=
+  [ -r /proc/self/stat ] || return 0
+  local pid conn
+  while read -r pid conn; do
+    [ -n "$pid" ] && [ -d "/proc/$pid" ] || continue
+    case "$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)" in
+      *--type=extensionHost*) EXTHOSTS="$EXTHOSTS$pid $conn
+" ;;
+    esac
+  done <<EOF
+$(sed -n 's/.*]\[\([0-9a-f]\{8\}\)]\[ExtensionHostConnection] <\([0-9][0-9]*\)> Launched Extension Host Process.*/\2 \1/p' \
+    "$HOME"/.*-server*/data/logs/*/remoteagent.log 2>/dev/null |
+    awk '{ c[$1] = $2 } END { for (p in c) print p, c[p] }') # a reused pid: its latest
+EOF
+}
+
+# conn_of PID: the connection of the extension host PID, if it is one.
+conn_of() {
+  local pid conn
+  while read -r pid conn; do
+    if [ -n "$pid" ] && [ "$pid" = "$1" ]; then echo "$conn"; return 0; fi
+  done <<EOF
+$EXTHOSTS
+EOF
+  return 1
+}
+
+# term_env PID: TP, SOCK, TMX and PANE from that process's environment.
+term_env() {
+  TP= SOCK= TMX= PANE=
+  local line
+  while IFS= read -r line; do
+    case $line in
+      TERM_PROGRAM=*)          TP=${line#*=} ;;
+      VSCODE_GIT_IPC_HANDLE=*) SOCK=${line#*=} ;;
+      TMUX=*)                  TMX=${line#*=} ;;
+      TMUX_PANE=*)             PANE=${line#*=} ;;
+    esac
+  done <<EOF
+$(tr '\0' '\n' < "/proc/$1/environ" 2>/dev/null)
+EOF
+}
+
+# socket_conn PATH: the connection of the extension host that listens on the
+# unix socket PATH. VS Code's git extension, which runs in the extension
+# host, gives each terminal of its window such a socket, for git's password
+# prompts, in VSCODE_GIT_IPC_HANDLE. (A terminal's VSCODE_IPC_HOOK_CLI names
+# a socket of the server, which serves every window.) A window reloaded
+# since the terminal started listens on a new one.
+socket_conn() {
+  local ino pid conn
+  ino=$(awk -v p="$1" '$8 == p { print $7; exit }' /proc/net/unix 2>/dev/null)
+  [ -n "$ino" ] || return 1
+  while read -r pid conn; do
+    [ -n "$pid" ] || continue
+    if ls -l "/proc/$pid/fd" 2>/dev/null | grep -qF "socket:[$ino]"; then echo "$conn"; return 0; fi
+  done <<EOF
+$EXTHOSTS
+EOF
+  return 1
+}
+
+# place PID: where the session whose process is PID shows. VIA is "panel"
+# when an extension host runs it (the Codex or Claude Code panel of that
+# window, which WIN names), "terminal" when it runs in an editor's
+# integrated terminal (WIN names the window, if its terminal still leads to
+# one), and empty otherwise.
+place() {
+  VIA= WIN=
+  [ -n "$EXTHOSTS" ] || return 0
+  local p=$1 tty= ppid stat i pane server c
+  # The extension host starts the agent of its panel, or a wrapper that
+  # does (Claude Code's claudeProcessWrapper setting); terminals start under
+  # the editor's pty host instead.
+  for i in 1 2 3; do
+    stat=$(cat "/proc/$p/stat" 2>/dev/null) || return 0
+    stat=${stat##*") "} # "pid (comm) state ppid pgrp session tty_nr …"
+    read -r _ ppid _ _ c _ <<EOF
+$stat
+EOF
+    [ "$i" = 1 ] && tty=$c
+    if WIN=$(conn_of "$ppid"); then
+      VIA=panel
+      return 0
+    fi
+    p=$ppid
+  done
+  WIN=
+  [ "${tty:-0}" != 0 ] || return 0
+  # A program on a terminal: an editor's, if its environment says so or,
+  # inside tmux, if a client attached to its session runs in one.
+  term_env "$1"
+  if [ -n "$TMX" ]; then
+    pane=$PANE server=${TMX%%,*}
+    TP= SOCK=
+    for c in $(tmux -S "$server" list-clients -t "$pane" -F '#{client_pid}' 2>/dev/null); do
+      term_env "$c"
+      [ "$TP" = vscode ] && break
+    done
+  fi
+  [ "$TP" = vscode ] || return 0
+  VIA=terminal
+  [ -z "$SOCK" ] || WIN=$(socket_conn "$SOCK")
+  return 0
+}
+
 # snapshot puts this machine's sessions in BODY and their number in COUNT.
 # The fields mirror the files state.sh writes; age is how long the session
 # has been in its state, so the two machines' clocks never need to agree.
 snapshot() {
-  local f id mt st line pid cwd agent now age name=
+  local f id mt st line pid cwd agent now age name= wins= conn
   local -a files
   files=()
   COUNT=0
   { read -r name < "$STATE_DIR/.name"; } 2>/dev/null
+  editor_windows
+  while read -r _ conn; do
+    [ -n "$conn" ] || continue
+    case " $wins " in *" $conn "*) ;; *) wins="$wins $conn" ;; esac
+  done <<EOF
+$EXTHOSTS
+EOF
   BODY="semaphore 1
 host $HOSTNAME
 name ${name:-${HOSTNAME%%.*}}
 beat $BEAT
-"
+${wins:+windows$wins
+}"
   for f in "$STATE_DIR"/*; do
     id=${f##*/}
     case $id in *.*|unknown|'*') continue ;; esac # sidecars, temp files, no match
@@ -114,12 +244,16 @@ beat $BEAT
     fi
     age=$((now - mt))
     [ "$age" -ge 0 ] || age=0
+    VIA= WIN=
+    [ -z "$pid" ] || place "$pid"
     BODY="${BODY}session $id
 state $st
 age $age
 agent ${agent:-claude}
 cwd $cwd
-"
+${VIA:+via $VIA
+}${WIN:+window $WIN
+}"
     COUNT=$((COUNT + 1))
     [ "$COUNT" -lt 50 ] || break
   done <<EOF

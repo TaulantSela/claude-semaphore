@@ -280,3 +280,75 @@ func TestFetchRemoteFromAnOldTrayGivesUp(t *testing.T) {
 		t.Fatalf("waited %v", d)
 	}
 }
+
+// Where sessions show in the machine's editor windows: each window by the
+// connection both editors log. Values of the wrong shape are dropped, not
+// fatal, so an older or newer forwarder still gets its rows.
+const devboxWindowsReport = `semaphore 1
+host hoyo-devbox-taulant
+name devbox
+beat 15
+windows 2231aaf3 fd88b6e6 2231AAF3 2231aaf 2231aaf3a
+session 01a2a8e5-debd-7263-8042-21a067d55f9c
+state green
+age 60
+agent codex
+cwd /home/taulant
+via panel
+window 2231aaf3
+session 01a289fb-55f1-7603-b612-a795b9718c08
+state orange
+age 5
+agent codex
+cwd /home/taulant/projects/azure-migration
+via terminal
+session 01a2a8e4-2939-7713-a638-8e739fc82353
+state idle
+age 9
+agent codex
+cwd /home/taulant
+via window
+window ../x
+`
+
+func TestRemoteWindowsAreReadAndPassedOn(t *testing.T) {
+	rs, err := parseRemote(devboxWindowsReport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := rs[0]
+	if got := strings.Join(r.windows, " "); got != "2231aaf3 fd88b6e6" {
+		t.Errorf("windows = %q, want the two well-formed ones", got)
+	}
+	want := []struct{ via, window string }{{viaPanel, "2231aaf3"}, {viaTerminal, ""}, {"", ""}}
+	for i, w := range want {
+		if s := r.sessions[i]; s.via != w.via || s.window != w.window {
+			t.Errorf("session %d: via %q window %q, want %q %q", i, s.via, s.window, w.via, w.window)
+		}
+	}
+
+	// --status reads them back from the tray's GET answer.
+	st := newRemoteStore()
+	st.put(r, now)
+	back, err := parseRemote(st.dump(now))
+	if err != nil || len(back) != 1 {
+		t.Fatalf("dump does not parse: %v %v", back, err)
+	}
+	if strings.Join(back[0].windows, " ") != "2231aaf3 fd88b6e6" || back[0].sessions[0].via != viaPanel ||
+		back[0].sessions[0].window != "2231aaf3" || back[0].sessions[1].via != viaTerminal {
+		t.Errorf("round trip = %+v", back[0])
+	}
+
+	ss := remoteSessions(st.live(now), now)
+	if ss[0].via != viaPanel || ss[0].window != "2231aaf3" || strings.Join(ss[1].windows, " ") != "2231aaf3 fd88b6e6" {
+		t.Errorf("menu sessions = %+v", ss)
+	}
+}
+
+func TestRemoteWindowsAreCapped(t *testing.T) {
+	body := "semaphore 1\nhost devbox\nwindows" + strings.Repeat(" 2231aaf3", maxRemoteWindows+5) + "\n"
+	rs, err := parseRemote(body)
+	if err != nil || len(rs[0].windows) != maxRemoteWindows {
+		t.Fatalf("windows = %d, %v; want %d", len(rs[0].windows), err, maxRemoteWindows)
+	}
+}

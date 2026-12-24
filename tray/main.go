@@ -177,7 +177,7 @@ func printStatus() {
 	}
 	for _, s := range t.sessions {
 		click := resolve(s, system, cfg).String()
-		if s.remote != "" {
+		if s.remote != "" && click == (target{}).String() {
 			click = "marks it seen"
 		}
 		fmt.Printf("  %s   [%s]\n      click → %s\n", sessionLine(s, now), s.id, click)
