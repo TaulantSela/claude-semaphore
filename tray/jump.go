@@ -22,8 +22,15 @@ package main
 //     another window would load the thread as a second copy.
 //   - Terminal and iTerm2 on macOS: the tab whose tty runs the session.
 //   - Anything else on macOS: the app that hosts the session.
+//   - A session on another machine (remote.go): the editor window here that
+//     is connected to it. Its forwarder names the window by the connection
+//     that the editor's server there logged, and the editor here logged the
+//     same connection in that window's renderer log. A chat in the agent's
+//     panel gets its link; a program in the window's terminal, which no link
+//     can select, gets a link only to bring the window to the front.
 //
-// The per-OS pieces (procInfo, openFiles, ttyOf, jump) live in jump_*.go.
+// The per-OS pieces (procInfo, openFiles, ttyOf, runningExes, jump) live in
+// jump_*.go.
 
 import (
 	"bytes"
@@ -51,11 +58,14 @@ type target struct {
 	url    string // link that reveals the session in its editor window
 	window int    // that editor window's id
 	tty    string // terminal device running the session
+	front  bool   // the link only brings the window to the front
 }
 
 func (t target) String() string {
 	name := strings.TrimSuffix(strings.TrimSuffix(filepath.Base(t.app), ".app"), ".exe")
 	switch {
+	case t.url != "" && t.front:
+		return fmt.Sprintf("%s, window %d, to the front", name, t.window)
 	case t.url != "":
 		return fmt.Sprintf("%s, window %d", name, t.window)
 	case t.tty != "":
@@ -71,9 +81,10 @@ type procs struct {
 	info  func(pid int) (ppid int, exe string, ok bool)
 	files func(pid int) []string // paths the process holds open; nil if unknown
 	tty   func(pid int) string   // its terminal device; "" if none
+	exes  func() []string        // executables of the running processes; nil if unknown
 }
 
-var system = procs{info: procInfo, files: openFiles, tty: ttyOf}
+var system = procs{info: procInfo, files: openFiles, tty: ttyOf, exes: runningExes}
 
 type proc struct {
 	pid int
@@ -99,6 +110,9 @@ func (p procs) ancestors(pid, n int) []proc {
 // holds editors' user data (os.UserConfigDir). The zero target means there is
 // nowhere to go.
 func resolve(s session, p procs, userConfig string) target {
+	if s.remote != "" {
+		return resolveRemote(s, p, userConfig)
+	}
 	if s.pid <= 0 {
 		return target{}
 	}
@@ -232,6 +246,12 @@ func windowFromFiles(files []string) int {
 // line can rotate out of a long-lived window's logs, and a pid can be reused,
 // so anything but exactly one window is no answer.
 func windowFromRendererLogs(logs string, pid int) int {
+	return windowLogging(logs, []byte(fmt.Sprintf(" extension host with pid %d.", pid)))
+}
+
+// windowLogging returns the window of the running editor instance whose
+// renderer log holds needle, or 0 unless exactly one does.
+func windowLogging(logs string, needle []byte) int {
 	// Run folders are timestamps (20261110T192211). The running instance's
 	// is the newest one with windows: every `code` CLI call adds an empty one.
 	runs, _ := os.ReadDir(logs) // sorted by name, so oldest first
@@ -241,7 +261,6 @@ func windowFromRendererLogs(logs string, pid int) int {
 			windows, _ = filepath.Glob(filepath.Join(logs, runs[i].Name(), "window*"))
 		}
 	}
-	needle := []byte(fmt.Sprintf(" extension host with pid %d.", pid))
 	found := 0
 	for _, w := range windows {
 		n, err := strconv.Atoi(strings.TrimPrefix(filepath.Base(w), "window"))
@@ -260,6 +279,80 @@ func windowFromRendererLogs(logs string, pid int) int {
 		}
 	}
 	return found
+}
+
+// threadIDRe is the shape of the session ids a link to an agent's panel may
+// carry: Claude Code's and Codex's are UUIDs.
+var threadIDRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// resolveRemote works out where a session on another machine shows: in the
+// window of an editor here that is connected to that machine (see the top of
+// this file). What the report says is only trusted as far as remote.go
+// checked it: the link always names a window an editor here logged.
+func resolveRemote(s session, p procs, userConfig string) target {
+	conn := s.window
+	if conn == "" && s.via == viaTerminal && len(s.windows) == 1 {
+		// A terminal that started before its window was last reloaded holds
+		// an address that no longer leads to the window, but a machine with
+		// one editor window has only one window it can be in.
+		conn = s.windows[0]
+	}
+	if conn == "" || s.via == "" || p.exes == nil || userConfig == "" {
+		return target{}
+	}
+	ed, n := remoteWindow(conn, p.exes(), userConfig)
+	if n == 0 {
+		return target{}
+	}
+	t := target{app: ed.app, window: n}
+	switch {
+	case s.via == viaPanel && s.agent == agentCodex && threadIDRe.MatchString(s.id):
+		t.url = fmt.Sprintf("%s://%s/local/%s?windowId=%d", ed.scheme, codexExtension, s.id, n)
+	case s.via == viaPanel && s.agent == "" && threadIDRe.MatchString(s.id):
+		t.url = fmt.Sprintf("%s://%s/open?session=%s&windowId=%d", ed.scheme, claudeExtension, s.id, n)
+	default:
+		// A program in the window's terminal: no link selects a terminal, but
+		// a window that handles a link comes to the front. The Git extension
+		// ignores every link but /clone, and VS Code lets it open links
+		// without asking first.
+		t.url = fmt.Sprintf("%s://vscode.git/semaphore?windowId=%d", ed.scheme, n)
+		t.front = true
+	}
+	return t
+}
+
+// remoteWindow finds, among the editors that are running here, the window
+// whose renderer logged the connection conn (it names its extension host's
+// socket "renderer-ExtensionHost-<connection id>"). Anything but exactly one
+// window is no answer.
+func remoteWindow(conn string, exes []string, userConfig string) (editor, int) {
+	needle := []byte("renderer-ExtensionHost-" + conn)
+	var found editor
+	foundN := 0
+	tried := map[string]bool{}  // app bundles and folders already looked at
+	logged := map[string]bool{} // user data folders already searched
+	for _, exe := range exes {
+		key := bundleOf(exe)
+		if key == "" {
+			key = filepath.Dir(exe)
+		}
+		if tried[key] {
+			continue
+		}
+		tried[key] = true
+		ed, ok := editorOf(exe)
+		if !ok || ed.name == "" || logged[ed.name] {
+			continue
+		}
+		logged[ed.name] = true
+		if n := windowLogging(filepath.Join(userConfig, ed.name, "logs"), needle); n > 0 {
+			if foundN != 0 {
+				return editor{}, 0
+			}
+			found, foundN = ed, n
+		}
+	}
+	return found, foundN
 }
 
 // goTo brings session s forward. It shells out, so it runs off the tray's

@@ -7,3 +7,4 @@ func openFiles(int) []string           { return nil }
 func ttyOf(int) string                 { return "" }
 func jump(target) error                { return nil }
 func openURL(string) error             { return nil }
+func runningExes() []string            { return nil }

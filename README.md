@@ -159,8 +159,13 @@ own once you reconnect.
 
 Good to know:
 
-- Clicking a remote session marks it seen; it does not bring its window
-  forward yet.
+- Clicking a remote session brings forward the VS Code Remote-SSH window
+  that shows it, when the remote machine runs Linux: a chat in the window's
+  Claude Code or Codex panel opens there, and for a session in the window's
+  integrated terminal (tmux attached there included) the window comes to
+  the front ([below](#jumping-to-a-session)). A session in any other
+  terminal, such as Terminal running `ssh devbox`, can't be traced to a
+  window, so clicking it only marks it seen.
 - Only one ssh connection to a host can carry the port. A second one logs
   `Warning: remote port forwarding failed for listen port 47816`, which is
   harmless, but when the first one closes, the light from that host stops
@@ -222,6 +227,8 @@ Click a session in the menu to bring it to the front:
 - **Terminal and iTerm2** on macOS: the tab running the session. macOS asks
   once whether Claude Semaphore may control the terminal.
 - **Any other app** on macOS: the app running the session.
+- **A remote machine's session**, in a VS Code Remote-SSH window: its chat,
+  as above, or for a session in the window's integrated terminal, the window.
 
 For VS Code, the tray sends the extension's own link,
 `vscode://anthropic.claude-code/open?session=<id>`, addressed to the window
@@ -235,6 +242,22 @@ Codex works the same way with its extension's link,
 own Codex app server, started by that window's extension host, and the
 thread's hooks run under it. A Codex CLI started in VS Code's terminal gets
 no link, since the panel would open its thread a second time.
+
+The Codex CLI runs its chats in a background app server that every CLI on
+the machine shares, so their hooks run there, away from the terminal. The
+plugin finds the chat's own CLI by its project folder, and the click goes to
+that CLI's tab. Two CLIs open in the same folder can't be told apart, so a
+click on either goes nowhere.
+
+A remote machine's sessions take a few more steps. The machine's VS Code
+server logs each Remote-SSH window it serves, under an id that VS Code on
+your computer logs for the same window. The remote machine reports, for each
+session, the window whose panel runs it or whose integrated terminal it runs
+in, and the tray looks that id up in VS Code's logs here. For a session in a
+terminal, it brings the window forward with a link of VS Code's built-in Git
+extension, which opens nothing and asks nothing. If the terminal's window
+was reloaded since the session started, and the machine has one window
+only, that window is the one.
 
 `claude-semaphore --status` shows where a click on each session goes, and
 `claude-semaphore --open <session id>` does what the click does.

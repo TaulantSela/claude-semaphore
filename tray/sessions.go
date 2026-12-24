@@ -92,6 +92,10 @@ type session struct {
 	host     string    // registry entrypoint; "" for hook-only sessions
 	remote   string    // the machine it runs on, when not this one
 	agent    string    // agentCodex, or "" for Claude Code
+	// On another machine: where it shows in an editor window there (remote.go).
+	via     string   // viaPanel, viaTerminal or ""
+	window  string   // that window's connection, when known
+	windows []string // connections of all editor windows on that machine
 }
 
 // readHooks loads the plugin's per-session hook files.

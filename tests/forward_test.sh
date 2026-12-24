@@ -16,6 +16,7 @@ mkdir -p "$SEMAPHORE_STATE_DIR" "$W/posts"
 LOCK="$SEMAPHORE_STATE_DIR/.forward"
 FAILS=0
 STUB_PID=
+KILL= # stand-ins for an editor and its terminals
 
 forwarder() { cat "$LOCK/pid" 2>/dev/null; }
 cleanup() {
@@ -23,6 +24,8 @@ cleanup() {
   p=$(forwarder)
   [ -n "$p" ] && kill "$p" 2>/dev/null
   stop_stub
+  [ -z "$KILL" ] || kill $KILL 2>/dev/null
+  [ -S "$W/tmux.sock" ] && tmux -S "$W/tmux.sock" kill-server 2>/dev/null
   rm -rf "$W"
 }
 trap cleanup EXIT
@@ -190,6 +193,133 @@ case $OSTYPE in
   linux*) check "Linux without a display forwards" '[ -e "$LOCK" ]' ;;
   *)      check "$OSTYPE without SEMAPHORE_FORWARD=1 never forwards" '[ ! -e "$LOCK" ]' ;;
 esac
+
+echo "editor windows"
+# An editor window that works on this machine (VS Code's Remote-SSH) runs an
+# extension host here, which the editor's server logs with the window's
+# connection. The agent's panel runs as its child; the window's integrated
+# terminals get the socket of its git extension, which listens there.
+if [ ! -r /proc/self/stat ]; then
+  echo "  skip  no /proc on $OSTYPE: sessions go out without a window"
+else
+  # node.py --type=ROLE SOCKET PIDFILE: a process of the editor's server
+  # that listens on SOCKET and runs one child (for the extension host: the
+  # agent in its panel), whose pid goes to PIDFILE.
+  cat > "$W/node.py" <<'EOF'
+import os, socket, subprocess, sys, time
+sock, pidfile = sys.argv[2], sys.argv[3]
+s = socket.socket(socket.AF_UNIX)
+s.bind(sock)
+s.listen(1)
+child = subprocess.Popen(["sleep", "300"])
+with open(pidfile + ".tmp", "w") as f:
+    f.write(str(child.pid))
+os.rename(pidfile + ".tmp", pidfile)
+time.sleep(300)
+EOF
+  # spawn.py PIDFILE pty|bare [NAME=VALUE...] [-- COMMAND...]: runs COMMAND
+  # (default: sleep) on a terminal of its own or on none, with only the
+  # editor and tmux variables given, and writes its pid to PIDFILE.
+  cat > "$W/spawn.py" <<'EOF'
+import os, sys
+pidfile, mode, args = sys.argv[1], sys.argv[2], sys.argv[3:]
+cmd = ["sleep", "300"]
+if "--" in args:
+    i = args.index("--")
+    args, cmd = args[:i], args[i + 1:]
+env = {k: v for k, v in os.environ.items()
+       if k not in ("TERM_PROGRAM", "VSCODE_IPC_HOOK_CLI", "VSCODE_GIT_IPC_HANDLE", "TMUX", "TMUX_PANE")}
+env.update(a.split("=", 1) for a in args)
+pid, fd = os.forkpty() if mode == "pty" else (os.fork(), None)
+if pid == 0:
+    if fd is None:
+        os.setsid()
+    os.execvpe(cmd[0], cmd, env)
+with open(pidfile + ".tmp", "w") as f:
+    f.write(str(pid))
+os.rename(pidfile + ".tmp", pidfile)
+try:  # keep its terminal open, and drained, while it runs
+    while fd is not None and os.read(fd, 65536):
+        pass
+except OSError:
+    pass
+os.waitpid(pid, 0)
+EOF
+  # spawn NAME pty|bare [...]: as spawn.py; the program's pid in PID.
+  spawn() {
+    python3 "$W/spawn.py" "$W/$1.pid" "${@:2}" &
+    KILL="$KILL $!"
+    for _ in $(seq 1 50); do [ -s "$W/$1.pid" ] && break; sleep 0.1; done
+    PID=$(cat "$W/$1.pid")
+    KILL="$KILL $PID"
+  }
+  # session ID PID: what state.sh writes for a session of that process.
+  session() {
+    printf 'orange\n' > "$SEMAPHORE_STATE_DIR/$1"
+    printf 'pid=%s\ncwd=/home/me/%s\nagent=codex\n' "$2" "$1" > "$SEMAPHORE_STATE_DIR/$1.meta"
+  }
+  # field SESSION KEY: that field of the session in the latest report.
+  field() { latest | awk -v s="$1" -v k="$2" '$1 == "session" { cur = $2 } $1 == k && cur == s { print $2 }'; }
+
+  python3 "$W/node.py" --type=extensionHost "$W/git.sock" "$W/panel.pid" &
+  EXT=$!
+  # The server, which gives each terminal a socket of its own.
+  python3 "$W/node.py" --type=server "$W/cli.sock" "$W/server.pid" &
+  KILL="$KILL $EXT $!"
+  for _ in $(seq 1 50); do [ -s "$W/panel.pid" ] && [ -s "$W/server.pid" ] && break; sleep 0.1; done
+  PANEL=$(cat "$W/panel.pid")
+  KILL="$KILL $PANEL $(cat "$W/server.pid")"
+  bash -c 'exit 0' &
+  GONE=$!
+  wait "$GONE"
+  LOGS=$W/home/.vscode-server/data/logs
+  mkdir -p "$LOGS/20261201T090000" "$LOGS/20261224T121134"
+  # An older server run that had the same pid (reused since), a window
+  # closed since, and a pid that is no extension host.
+  printf '%s\n' \
+    "2026-12-01 09:00:01.000 [info] [<unknown>][00000001][ExtensionHostConnection] <$EXT> Launched Extension Host Process." \
+    > "$LOGS/20261201T090000/remoteagent.log"
+  printf '%s\n' \
+    "2026-12-24 12:11:34.066 [info] [<unknown>][fd88b6e6][ExtensionHostConnection] New connection established." \
+    "2026-12-24 12:11:34.081 [info] [<unknown>][fd88b6e6][ExtensionHostConnection] <$EXT> Launched Extension Host Process." \
+    "2026-12-24 12:12:00.000 [info] [<unknown>][0badc0de][ExtensionHostConnection] <$GONE> Launched Extension Host Process." \
+    "2026-12-24 12:13:00.000 [info] [<unknown>][5ee0f00d][ExtensionHostConnection] <$PANEL> Launched Extension Host Process." \
+    > "$LOGS/20261224T121134/remoteagent.log"
+
+  VS="TERM_PROGRAM=vscode VSCODE_IPC_HOOK_CLI=$W/cli.sock"
+  session 019f-panel "$PANEL"
+  spawn term pty $VS VSCODE_GIT_IPC_HANDLE="$W/git.sock";      session 019f-term "$PID"
+  spawn reloaded pty $VS VSCODE_GIT_IPC_HANDLE="$W/gone.sock"; session 019f-reloaded "$PID"
+  spawn xterm pty TERM_PROGRAM=xterm;                          session 019f-xterm "$PID"
+  spawn bare bare $VS VSCODE_GIT_IPC_HANDLE="$W/git.sock";     session 019f-bare "$PID"
+
+  # The forwarder reads the editor's logs under HOME as it was when it started.
+  kill "$(forwarder)" 2>/dev/null
+  eventually "the forwarder from before stops" '[ ! -e "$LOCK" ]'
+  HOME=$W/home cx UserPromptSubmit
+  eventually "the report lists the windows whose extension host runs" 'latest | grep -qx "windows fd88b6e6"'
+  check "a session that an extension host runs shows in that window's panel" \
+    '[ "$(field 019f-panel via)" = panel ] && [ "$(field 019f-panel window)" = fd88b6e6 ]'
+  check "one in that window's integrated terminal shows there" \
+    '[ "$(field 019f-term via)" = terminal ] && [ "$(field 019f-term window)" = fd88b6e6 ]'
+  check "one in a terminal of a window reloaded since: a terminal, window unknown" \
+    '[ "$(field 019f-reloaded via)" = terminal ] && [ -z "$(field 019f-reloaded window)" ]'
+  check "one in another terminal app is in no window" '[ -z "$(field 019f-xterm via)$(field 019f-xterm window)" ]'
+  check "nor is one without a terminal" '[ -z "$(field 019f-bare via)$(field 019f-bare window)" ]'
+
+  if command -v tmux > /dev/null; then
+    env -u TMUX tmux -S "$W/tmux.sock" -f /dev/null new-session -d -s work 'sleep 300'
+    session 019f-tmux "$(tmux -S "$W/tmux.sock" display-message -p -t work '#{pane_pid}')"
+    eventually "a session in tmux is reported" '[ "$(sent 019f-tmux)" = orange ]'
+    check "in no window while no editor's terminal shows it" '[ -z "$(field 019f-tmux via)" ]'
+    spawn client pty TERM=xterm-256color $VS VSCODE_GIT_IPC_HANDLE="$W/git.sock" \
+      -- tmux -S "$W/tmux.sock" attach -t work
+    eventually "it shows in the window whose terminal attaches to it" \
+      '[ "$(field 019f-tmux via)" = terminal ] && [ "$(field 019f-tmux window)" = fd88b6e6 ]'
+  else
+    echo "  skip  no tmux"
+  fi
+fi
 
 echo
 [ "$FAILS" = 0 ] && echo "all passed" || { echo "$FAILS failed"; exit 1; }

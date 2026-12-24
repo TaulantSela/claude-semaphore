@@ -43,6 +43,24 @@ func ttyOf(pid int) string {
 	return "/dev/" + t
 }
 
+// runningExes lists the executables of the running processes, one entry per
+// program: ps prints full paths on macOS.
+func runningExes() []string {
+	out, err := run(3*time.Second, "/bin/ps", "-A", "-o", "comm=")
+	if err != nil {
+		return nil
+	}
+	var exes []string
+	seen := map[string]bool{}
+	for _, line := range strings.Split(out, "\n") {
+		if exe := strings.TrimSpace(line); exe != "" && !seen[exe] {
+			seen[exe] = true
+			exes = append(exes, exe)
+		}
+	}
+	return exes
+}
+
 func jump(t target) error {
 	switch {
 	case t.url != "":

@@ -194,6 +194,64 @@ else
 fi
 rm -rf "$FAKE" "$SEMAPHORE_STATE_DIR/$S" "$SEMAPHORE_STATE_DIR/$S.meta"
 
+echo "codex chats run by the background app server"
+# Codex can run a CLI's chats in its background app server, so the hook runs
+# under that. The session belongs to the CLI on a terminal in the chat's
+# folder, when exactly one is there.
+FAKE=$(mktemp -d)
+ln -s "$(command -v bash)" "$FAKE/codex"
+mkdir -p "$FAKE/proj" "$FAKE/other"
+PROJ=$(cd "$FAKE/proj" && pwd -P)
+CLIS=
+# cli DIR: starts a codex CLI on a terminal of its own in DIR; sets LAST.
+cli() {
+  local f i=0
+  f=$(mktemp "$FAKE/cli.XXXXXX")
+  python3 -c '
+import os, sys
+pid, fd = os.forkpty()
+if pid == 0:
+    os.chdir(sys.argv[1])
+    os.execv(sys.argv[2], sys.argv[2:])
+print(pid, flush=True)
+os.waitpid(pid, 0)
+' "$1" "$FAKE/codex" -c 'sleep 120; :' > "$f" &
+  while [ ! -s "$f" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  LAST=$(cat "$f")
+  CLIS="$CLIS $LAST"
+}
+# under ARGS...: SessionStart of a new session in $PROJ, run under an app
+# server started with ARGS; sets GOT (the session's pid) and SERVER.
+N=0
+under() {
+  N=$((N + 1))
+  S=019f-daemon-$N
+  P="{\"session_id\":\"$S\",\"cwd\":\"$PROJ\",\"hook_event_name\":\"SessionStart\",\"source\":\"startup\"}" \
+    H=$SCRIPT F=$FAKE/server "$FAKE/codex" -c 'printf %s "$P" | bash "$H" start codex; echo $$ > "$F"; :' "$@"
+  GOT=$(sed -n 's/^pid=//p' "$SEMAPHORE_STATE_DIR/$S.meta")
+  SERVER=$(cat "$FAKE/server")
+  rm -f "$SEMAPHORE_STATE_DIR/$S" "$SEMAPHORE_STATE_DIR/$S.meta"
+}
+check_pid() { # check_pid WANT WHAT
+  if [ -n "$GOT" ] && [ "$GOT" = "$1" ]; then
+    printf '  ok    %s\n' "$2"
+  else
+    printf '  FAIL  %s: pid=%s, want %s\n' "$2" "$GOT" "$1"; FAILS=$((FAILS + 1))
+  fi
+}
+DAEMON="app-server --listen unix:// --analytics-default-enabled --managed-daemon"
+cli "$FAKE/proj"; MINE=$LAST
+cli "$FAKE/other"
+under $DAEMON;                                        check_pid "$MINE"   "the chat's CLI owns it, not the app server"
+cli "$FAKE/proj"
+under $DAEMON;                                        check_pid "$SERVER" "two CLIs in its folder: the app server keeps it"
+# The app server of Codex's VS Code extension serves one window's chats.
+under app-server --analytics-default-enabled;         check_pid "$SERVER" "an editor's own app server keeps its chats"
+for p in $CLIS; do kill "$p" 2>/dev/null; done
+wait 2>/dev/null
+under $DAEMON;                                        check_pid "$SERVER" "no CLI there: the app server keeps it"
+rm -rf "$FAKE"
+
 echo "hook files"
 python3 - <<'PY' || FAILS=$((FAILS + 1))
 import json, sys

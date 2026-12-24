@@ -14,21 +14,33 @@ package main
 //	host <hostname>      which machine; its next report replaces this one
 //	name <label>         what the menu calls it (default: hostname up to the first dot)
 //	beat <seconds>       how often it reports at the least
+//	windows <conn>...    the editor windows connected to it (see below)
 //	session <id>         starts a session, followed by its fields:
 //	state <red|orange|green|idle>
 //	age <seconds>        how long it has been in that state, by the machine's own clock
 //	agent <claude|codex>
 //	cwd <project folder, JSON-escaped as in the .meta file>
+//	via <panel|terminal> where it shows in an editor window: the agent's panel,
+//	                     or the window's integrated terminal
+//	window <conn>        that window, when known
+//
+// An editor window that works on the far machine (VS Code's Remote-SSH, for
+// one) is named by its connection: the first 8 hex digits of the id that the
+// editor's server there and the editor here both log. jump.go finds the
+// window here that logged it.
 //
 // Unknown keys are ignored, so either side can grow fields. A GET returns the
 // reports the tray holds, in the same format plus "last <seconds since it
 // arrived>", for --status.
 //
 // Anything running on the far machine can reach the forwarded port, so a
-// report can do no more than add rows: it is size-capped and validated, and
-// the tray never opens or runs anything a report names. Browsers cannot post
-// one, since they cannot set the X-Semaphore header without a CORS preflight
-// that this server never approves, and a rebound DNS name fails the Host check.
+// report can do little more than add rows: it is size-capped and validated,
+// and the tray never opens or runs anything a report names. Clicking a row
+// opens at most a link the tray builds itself, for a window an editor here
+// logged: the session's id goes in only when it has the shape of one.
+// Browsers cannot post a report, since they cannot set the X-Semaphore header
+// without a CORS preflight that this server never approves, and a rebound DNS
+// name fails the Host check.
 
 import (
 	"errors"
@@ -52,20 +64,30 @@ const (
 	maxRemoteBody     = 64 << 10
 	maxRemoteHosts    = 8
 	maxRemoteSessions = 50
+	maxRemoteWindows  = 16
 	defaultBeat       = 15 * time.Second
 	missedBeats       = 3
+)
+
+// Where a session shows in an editor window.
+const (
+	viaPanel    = "panel"    // the agent's own panel (Claude Code, Codex)
+	viaTerminal = "terminal" // the window's integrated terminal
 )
 
 type remoteSession struct {
 	id, state, agent string
 	cwd              string // as reported: JSON-escaped
 	age              time.Duration
+	via              string // viaPanel or viaTerminal, when it shows in an editor window
+	window           string // that window's connection, when known
 }
 
 type remoteReport struct {
 	host, name string
 	beat       time.Duration
 	last       time.Duration // in a GET answer: how long ago the tray received it
+	windows    []string      // connections of the editor windows connected to it
 	sessions   []remoteSession
 }
 
@@ -73,6 +95,7 @@ var (
 	remoteHostRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$`)
 	remoteIDRe    = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 	remoteAgentRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+	remoteConnRe  = regexp.MustCompile(`^[0-9a-f]{8}$`)
 )
 
 // parseRemote reads one report (a POST body) or several (a GET answer).
@@ -114,6 +137,13 @@ func parseRemote(body string) ([]remoteReport, error) {
 			if n, err := strconv.Atoi(val); err == nil && n >= 0 {
 				r.last = time.Duration(n) * time.Second
 			}
+		case "windows":
+			r.windows = nil
+			for _, c := range strings.Fields(val) {
+				if remoteConnRe.MatchString(c) && len(r.windows) < maxRemoteWindows {
+					r.windows = append(r.windows, c)
+				}
+			}
 		case "session":
 			if !remoteIDRe.MatchString(val) {
 				return nil, fmt.Errorf("bad session id %q", val)
@@ -137,6 +167,14 @@ func parseRemote(body string) ([]remoteReport, error) {
 		case "cwd":
 			if s != nil && len(val) <= 4096 {
 				s.cwd = val
+			}
+		case "via":
+			if s != nil && (val == viaPanel || val == viaTerminal) {
+				s.via = val
+			}
+		case "window":
+			if s != nil && remoteConnRe.MatchString(val) {
+				s.window = val
 			}
 		}
 	}
@@ -242,9 +280,18 @@ func (st *remoteStore) dump(now time.Time) string {
 		r := h.report
 		fmt.Fprintf(&b, "semaphore 1\nhost %s\nname %s\nbeat %d\nlast %d\n",
 			r.host, r.name, int(r.beat/time.Second), int(now.Sub(h.received)/time.Second))
+		if len(r.windows) > 0 {
+			fmt.Fprintf(&b, "windows %s\n", strings.Join(r.windows, " "))
+		}
 		for _, s := range r.sessions {
 			fmt.Fprintf(&b, "session %s\nstate %s\nage %d\nagent %s\ncwd %s\n",
 				s.id, s.state, int(s.age/time.Second), s.agent, s.cwd)
+			if s.via != "" {
+				fmt.Fprintf(&b, "via %s\n", s.via)
+			}
+			if s.window != "" {
+				fmt.Fprintf(&b, "window %s\n", s.window)
+			}
 		}
 	}
 	return b.String()
@@ -262,12 +309,15 @@ func remoteSessions(hosts []remoteHost, now time.Time) []session {
 				agent = agentCodex
 			}
 			s := session{
-				id:     r.id,
-				name:   rowName(printable(displayName("", unescapeJSON(r.cwd), "", r.id), 64), agent, label),
-				state:  r.state,
-				since:  h.received.Add(-r.age),
-				remote: label,
-				agent:  agent,
+				id:      r.id,
+				name:    rowName(printable(displayName("", unescapeJSON(r.cwd), "", r.id), 64), agent, label),
+				state:   r.state,
+				since:   h.received.Add(-r.age),
+				remote:  label,
+				agent:   agent,
+				via:     r.via,
+				window:  r.window,
+				windows: h.report.windows,
 			}
 			switch r.state {
 			case stOrange:
