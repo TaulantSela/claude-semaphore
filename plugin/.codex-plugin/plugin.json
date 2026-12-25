@@ -1,6 +1,6 @@
 {
   "name": "semaphore",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Vibe Semaphore: a menu bar / system tray traffic light for Codex (and Claude Code): red = Codex needs your input, orange = working, green = task finished. Visible from any window on macOS and Linux.",
   "author": {
     "name": "Taulant Sela"

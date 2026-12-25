@@ -1,7 +1,7 @@
 {
   "name": "semaphore",
   "displayName": "Vibe Semaphore",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "A menu bar / system tray traffic light for your coding agents, Claude Code and Codex: red = an agent needs your input, orange = working, green = task finished. Visible from any window on macOS, Windows, and Linux.",
   "author": {
     "name": "Taulant Sela"
