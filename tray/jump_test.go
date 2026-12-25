@@ -63,6 +63,9 @@ func TestVSCodeSessionOpensInItsOwnWindow(t *testing.T) {
 	if got.url != want || got.app != app || got.window != 3 {
 		t.Fatalf("target = %+v, want url %s in %s", got, want, app)
 	}
+	if logs := "/Users/me/Library/Application Support/Code/logs/20261110T192211/window3"; got.logs != logs {
+		t.Errorf("logs = %q, want %q", got.logs, logs)
+	}
 	if s := got.String(); s != "Visual Studio Code, window 3" {
 		t.Errorf("String() = %q", s)
 	}
@@ -105,6 +108,9 @@ func TestVSCodeWindowFromRendererLogsWhenFilesAreUnknown(t *testing.T) {
 	if got.window != 2 {
 		t.Fatalf("window = %d, want 2 (newest run, exact pid)", got.window)
 	}
+	if want := filepath.Join(logs, "20261110T192211", "window2"); got.logs != want {
+		t.Errorf("logs = %q, want %q", got.logs, want)
+	}
 
 	// The same pid logged by two windows of the current run: no answer.
 	writeFile(t, filepath.Join(logs, "20261110T192211", "window3", "renderer.log"),
@@ -118,16 +124,21 @@ func TestWindowFromFilesMustBeUnambiguous(t *testing.T) {
 	cases := []struct {
 		files []string
 		want  int
+		dir   string
 	}{
-		{nil, 0},
-		{[]string{"/a/logs/20261110T192211/window12/exthost/exthost.log"}, 12},
-		{[]string{`C:\Users\me\AppData\Roaming\Code\logs\20261110T192211\window2\exthost\exthost.log`}, 2},
-		{[]string{"/a/logs/r/window1/exthost/x.log", "/a/logs/r/window2/exthost/y.log"}, 0},
-		{[]string{"/a/logs/r/window1/renderer.log"}, 0}, // not an extension host file
+		{nil, 0, ""},
+		{[]string{"/a/logs/20261110T192211/window12/exthost/exthost.log"}, 12, "/a/logs/20261110T192211/window12"},
+		{[]string{`C:\Users\me\AppData\Roaming\Code\logs\20261110T192211\window2\exthost\exthost.log`}, 2,
+			`C:\Users\me\AppData\Roaming\Code\logs\20261110T192211\window2`},
+		{[]string{"/a/logs/r/window1/exthost/x.log", "/a/logs/r/window2/exthost/y.log"}, 0, ""},
+		// Two runs of the editor.
+		{[]string{"/a/logs/r/window1/exthost/x.log", "/a/logs/s/window1/exthost/y.log"}, 0, ""},
+		// Not an extension host file.
+		{[]string{"/a/logs/r/window1/renderer.log"}, 0, ""},
 	}
 	for _, c := range cases {
-		if got := windowFromFiles(c.files); got != c.want {
-			t.Errorf("windowFromFiles(%q) = %d, want %d", c.files, got, c.want)
+		if got, dir := windowFromFiles(c.files); got != c.want || dir != c.dir {
+			t.Errorf("windowFromFiles(%q) = %d, %q, want %d, %q", c.files, got, dir, c.want, c.dir)
 		}
 	}
 }

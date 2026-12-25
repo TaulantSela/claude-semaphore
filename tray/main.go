@@ -10,7 +10,8 @@
 //
 // Priority is red > green > orange > grey, so a tab that finished is not
 // hidden by another tab that is still busy. The menu lists every session;
-// clicking one brings its tab forward (jump.go) and marks it seen.
+// clicking one brings its tab forward (jump.go) and marks it seen, and so
+// does looking at a finished session's tab yourself (seen.go).
 //
 // State comes from Claude Code's session registry where the host writes one
 // (the VS Code extension does), falling back to the plugin's hook files; see
@@ -141,6 +142,37 @@ func (t *tracker) markSeen(now time.Time, only string) {
 			t.acked[s.id] = now
 		}
 	}
+}
+
+// sawUpTo marks sessions seen as of the turns that ended at the times the
+// marks give (seen.go), so a turn that ends later still shows green. It
+// reports whether anything changed.
+func (t *tracker) sawUpTo(marks []seenMark) bool {
+	changed := false
+	for _, m := range marks {
+		if _, ok := t.byID(m.id); ok && t.acked[m.id].Before(m.since) {
+			t.acked[m.id] = m.since
+			changed = true
+		}
+	}
+	return changed
+}
+
+// toCheck returns the sessions on this machine when one of them shows green,
+// which a check (seen.go) looks at; otherwise nil.
+func (t *tracker) toCheck() []session {
+	var here []session
+	green := false
+	for _, s := range t.sessions {
+		if s.remote == "" {
+			here = append(here, s)
+			green = green || s.state == stGreen
+		}
+	}
+	if !green {
+		return nil
+	}
+	return here
 }
 
 func (t *tracker) byID(id string) (session, bool) {
@@ -411,6 +443,20 @@ func onReady(remote *remoteStore) {
 		}
 		syncAnim()
 
+		// Whether you have looked at a finished session (seen.go) is checked
+		// on the poll while one is green, one check at a time: a check reads
+		// logs and may ask a terminal app, so it runs on its own goroutine.
+		seenAsk := make(chan []session, 1)
+		seenDone := make(chan []seenMark, 1)
+		go watchSeen(seenAsk, seenDone)
+		checking := false
+		checkSeen := func() {
+			if ss := t.toCheck(); ss != nil && !checking {
+				checking = true
+				seenAsk <- ss
+			}
+		}
+
 		for {
 			select {
 			case ev := <-events:
@@ -426,6 +472,12 @@ func onReady(remote *remoteStore) {
 			case <-poll.C:
 				watch()
 				update()
+				checkSeen()
+			case marks := <-seenDone:
+				checking = false
+				if t.sawUpTo(marks) {
+					update()
+				}
 			case <-animC:
 				frame++
 				draw()
