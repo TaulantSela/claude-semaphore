@@ -1,6 +1,7 @@
-// claude-semaphore — a cross-platform system tray traffic light for Claude Code.
+// Vibe Semaphore — a cross-platform system tray traffic light for coding
+// agents (Claude Code and Codex). It was called claude-semaphore until 0.5.0.
 //
-// Shows the aggregate state of every running Claude Code session:
+// Shows the aggregate state of every running session:
 //
 //	red    — a session is waiting for your input (permission prompt or question)
 //	green  — a session finished its task within the last few minutes
@@ -18,10 +19,10 @@
 // Machines without a screen that you reach over ssh report their sessions to
 // the tray's port; see remote.go.
 //
-// `claude-semaphore --status` prints the sessions, the aggregate and where a
+// `vibe-semaphore --status` prints the sessions, the aggregate and where a
 // click on each session goes, instead of starting the tray, which helps when
-// the light looks wrong. `claude-semaphore --open <session id>` does what a
-// click does, and `claude-semaphore --version` prints the tray's version.
+// the light looks wrong. `vibe-semaphore --open <session id>` does what a
+// click does, and `vibe-semaphore --version` prints the tray's version.
 package main
 
 import (

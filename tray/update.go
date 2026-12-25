@@ -22,7 +22,7 @@ var version = "dev"
 
 const (
 	updateGrace = 24 * time.Hour
-	updateDocs  = "https://github.com/TaulantSela/claude-semaphore#install"
+	updateDocs  = "https://github.com/TaulantSela/vibe-semaphore#install"
 )
 
 // latestFile is where bootstrap.sh records the latest release's version.

@@ -63,7 +63,7 @@ jobs:
           export CGO_CFLAGS="-O2 -g -mmacosx-version-min=$MACOS_MIN -Werror=unguarded-availability -Werror=unguarded-availability-new"
           export CGO_LDFLAGS="-mmacosx-version-min=$MACOS_MIN"
           for arch in arm64 amd64; do
-            out="$RUNNER_TEMP/claude-semaphore-$arch"
+            out="$RUNNER_TEMP/vibe-semaphore-$arch"
             want=$arch; [ $arch = amd64 ] && want=x86_64
             GOARCH=$arch go build -trimpath -o "$out" . 2>&1 | tee "$out.log"
             if grep -q 'built for newer' "$out.log"; then
@@ -90,7 +90,8 @@ jobs:
       - name: Hook files and manifests are valid JSON
         run: |
           for f in plugin/hooks/hooks.json plugin/hooks/codex.json \
-                   plugin/.claude-plugin/plugin.json plugin/.codex-plugin/plugin.json; do
+                   plugin/.claude-plugin/plugin.json plugin/.codex-plugin/plugin.json \
+                   .claude-plugin/marketplace.json; do
             python3 -m json.tool "$f" > /dev/null || { echo "invalid JSON: $f"; exit 1; }
           done
 

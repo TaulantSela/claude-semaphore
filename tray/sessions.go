@@ -366,7 +366,7 @@ func headline(state string, n, total int, who string) string {
 			s = "Claude and Codex are idle"
 		}
 	default:
-		return "No active Claude sessions"
+		return "No active sessions"
 	}
 	if total > 1 {
 		s += fmt.Sprintf("  (%d sessions)", total)

@@ -1,6 +1,6 @@
 #!/bin/bash
-# claude-semaphore state hook — writes per-session traffic-light state files
-# consumed by the claude-semaphore tray app.
+# Vibe Semaphore state hook — writes per-session traffic-light state files
+# consumed by the Vibe Semaphore tray app.
 #
 # Usage: state.sh <action-hint> [claude|codex]
 # Claude Code (hooks/hooks.json) and Codex (hooks/codex.json) deliver the hook
