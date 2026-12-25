@@ -59,6 +59,7 @@ type target struct {
 	window int    // that editor window's id
 	tty    string // terminal device running the session
 	front  bool   // the link only brings the window to the front
+	logs   string // that editor window's log folder, when known (seen.go)
 }
 
 func (t target) String() string {
@@ -126,8 +127,8 @@ func resolve(s session, p procs, userConfig string) target {
 				continue
 			}
 			t := target{app: ed.app}
-			if n := windowOf(a.pid, ed, p, userConfig); n > 0 {
-				t.window = n
+			if n, dir := windowOf(a.pid, ed, p, userConfig); n > 0 {
+				t.window, t.logs = n, dir
 				t.url = fmt.Sprintf("%s://%s/open?session=%s&windowId=%d",
 					ed.scheme, claudeExtension, url.QueryEscape(s.id), n)
 			}
@@ -141,8 +142,8 @@ func resolve(s session, p procs, userConfig string) target {
 		// thread as a second copy.
 		if ed, ok := editorOf(chain[0].exe); ok {
 			t := target{app: ed.app}
-			if n := windowOf(chain[0].pid, ed, p, userConfig); n > 0 {
-				t.window = n
+			if n, dir := windowOf(chain[0].pid, ed, p, userConfig); n > 0 {
+				t.window, t.logs = n, dir
 				t.url = fmt.Sprintf("%s://%s/local/%s?windowId=%d",
 					ed.scheme, codexExtension, url.PathEscape(s.id), n)
 			}
@@ -209,49 +210,51 @@ func bundleOf(exe string) string {
 }
 
 // windowOf returns the id of the editor window whose extension host is pid,
-// or 0 when it cannot be sure.
-func windowOf(pid int, ed editor, p procs, userConfig string) int {
-	if n := windowFromFiles(p.files(pid)); n > 0 {
-		return n
+// and that window's log folder, or 0 when it cannot be sure.
+func windowOf(pid int, ed editor, p procs, userConfig string) (int, string) {
+	if n, dir := windowFromFiles(p.files(pid)); n > 0 {
+		return n, dir
 	}
 	if userConfig == "" || ed.name == "" {
-		return 0
+		return 0, ""
 	}
 	return windowFromRendererLogs(filepath.Join(userConfig, ed.name, "logs"), pid)
 }
 
-// exthostLogRe matches a file in a window's extension host log folder.
-var exthostLogRe = regexp.MustCompile(`[\\/]logs[\\/][^\\/]+[\\/]window(\d+)[\\/]exthost[\\/]`)
+// exthostLogRe matches a file in a window's extension host log folder; the
+// first group is the window's log folder, the second its id.
+var exthostLogRe = regexp.MustCompile(`^(.*[\\/]logs[\\/][^\\/]+[\\/]window(\d+))[\\/]exthost[\\/]`)
 
-// windowFromFiles reads the window id off the log files an extension host
-// holds open. They must all agree.
-func windowFromFiles(files []string) int {
-	found := 0
+// windowFromFiles reads the window id, and the window's log folder, off the
+// log files an extension host holds open. They must all agree.
+func windowFromFiles(files []string) (int, string) {
+	found, dir := 0, ""
 	for _, f := range files {
 		m := exthostLogRe.FindStringSubmatch(f)
 		if m == nil {
 			continue
 		}
-		n, err := strconv.Atoi(m[1])
-		if err != nil || (found != 0 && n != found) {
-			return 0
+		n, err := strconv.Atoi(m[2])
+		if err != nil || (found != 0 && (n != found || m[1] != dir)) {
+			return 0, ""
 		}
-		found = n
+		found, dir = n, m[1]
 	}
-	return found
+	return found, dir
 }
 
 // windowFromRendererLogs finds the window whose renderer logged "Started
 // local extension host with pid <pid>." in the running instance's logs. The
 // line can rotate out of a long-lived window's logs, and a pid can be reused,
 // so anything but exactly one window is no answer.
-func windowFromRendererLogs(logs string, pid int) int {
+func windowFromRendererLogs(logs string, pid int) (int, string) {
 	return windowLogging(logs, []byte(fmt.Sprintf(" extension host with pid %d.", pid)))
 }
 
 // windowLogging returns the window of the running editor instance whose
-// renderer log holds needle, or 0 unless exactly one does.
-func windowLogging(logs string, needle []byte) int {
+// renderer log holds needle, and that window's log folder, or 0 unless
+// exactly one window does.
+func windowLogging(logs string, needle []byte) (int, string) {
 	// Run folders are timestamps (20261110T192211). The running instance's
 	// is the newest one with windows: every `code` CLI call adds an empty one.
 	runs, _ := os.ReadDir(logs) // sorted by name, so oldest first
@@ -261,7 +264,7 @@ func windowLogging(logs string, needle []byte) int {
 			windows, _ = filepath.Glob(filepath.Join(logs, runs[i].Name(), "window*"))
 		}
 	}
-	found := 0
+	found, dir := 0, ""
 	for _, w := range windows {
 		n, err := strconv.Atoi(strings.TrimPrefix(filepath.Base(w), "window"))
 		if err != nil {
@@ -271,14 +274,14 @@ func windowLogging(logs string, needle []byte) int {
 		for _, f := range files {
 			if raw, err := os.ReadFile(f); err == nil && bytes.Contains(raw, needle) {
 				if found != 0 && found != n {
-					return 0
+					return 0, ""
 				}
-				found = n
+				found, dir = n, w
 				break
 			}
 		}
 	}
-	return found
+	return found, dir
 }
 
 // threadIDRe is the shape of the session ids a link to an agent's panel may
@@ -345,7 +348,7 @@ func remoteWindow(conn string, exes []string, userConfig string) (editor, int) {
 			continue
 		}
 		logged[ed.name] = true
-		if n := windowLogging(filepath.Join(userConfig, ed.name, "logs"), needle); n > 0 {
+		if n, _ := windowLogging(filepath.Join(userConfig, ed.name, "logs"), needle); n > 0 {
 			if foundN != 0 {
 				return editor{}, 0
 			}

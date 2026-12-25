@@ -18,7 +18,7 @@ Vibe Semaphore tells you at a glance:
 | Light | Meaning |
 |-------|---------|
 | 🔴 | An agent is **waiting for your input** — a permission prompt or question is open |
-| 🟢 | **Task finished** — come back and collect (stays green for 10 minutes) |
+| 🟢 | **Task finished** — come back and collect (stays green for up to 10 minutes) |
 | 🟠 | An agent is **working** |
 | ⚪️ | Nothing running, or no sessions open |
 
@@ -40,8 +40,10 @@ sessions share that state, and the menu lists every session:
 ```
 
 Click a session to jump to its tab ([below](#jumping-to-a-session)); that
-also marks a finished session as seen. Green lasts 10 minutes after a turn
-ends, and **Mark finished as seen** clears it for every session at once.
+also marks a finished session as seen, and so does looking at its tab
+yourself ([below](#seen-without-a-click)). Otherwise green lasts 10 minutes
+after a turn ends, and **Mark finished as seen** clears it for every session
+at once.
 
 ## Install
 
@@ -227,8 +229,9 @@ for everything else, including terminal sessions.
 Sessions whose process has exited are dropped, so a closed tab or a crash
 can't wedge the light; files without a process id (from older plugin
 versions) are ignored after 12 hours. No telemetry: the tray reads local
-files, takes status reports on 127.0.0.1 from your remote machines, and
-never connects anywhere itself.
+files (VS Code's logs among them, to tell when you have looked at a session),
+takes status reports on 127.0.0.1 from your remote machines, and never
+connects anywhere itself.
 
 ## Jumping to a session
 
@@ -278,6 +281,33 @@ only, that window is the one.
 
 `vibe-semaphore --status` shows where a click on each session goes, and
 `vibe-semaphore --open <session id>` does what the click does.
+
+## Seen without a click
+
+A finished session stops showing green once you have looked at it, just as
+if you had clicked it in the menu:
+
+- **Claude Code in VS Code** (also Insiders, Cursor, VSCodium): when a Claude
+  Code tab in the session's window gains focus after the turn ends, whether
+  you click into the tab or switch to the window while a Claude tab has the
+  cursor. The extension's log doesn't say which tab gained focus, so
+  focusing any Claude tab clears every finished session in that window,
+  Codex threads included. A turn that ends while its tab has focus counts as
+  seen too, but only when it is the only Claude session in its window: with
+  several, the log can't tell which one was in front.
+- **Codex in VS Code**: as above, or when you open the thread's chat in the
+  Codex panel.
+- **Terminal and iTerm2** on macOS: when the terminal is in front with the
+  session's tab selected. The tray asks the terminal only once macOS lets it
+  control the terminal, which your first click on such a session asks for.
+
+VS Code works this way on macOS, Windows and Linux: the tray reads it from
+the two extensions' logs in VS Code's log folder. Those logs are
+undocumented, so whenever they say nothing clear, the light stays green as
+before. Switching to a window doesn't count while a file rather than a
+Claude tab has the cursor, and the tray can't tell when you look at a
+session on a remote machine or in VS Code's integrated terminal: click those
+in the menu, or let the 10 minutes run out.
 
 ## Moving from claude-semaphore
 
