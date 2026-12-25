@@ -1,27 +1,30 @@
-# 🔴🟠🟢 Claude Semaphore
+# 🔴🟠🟢 Vibe Semaphore
 
-A traffic light for [Claude Code](https://claude.com/claude-code) in your
-system tray / menu bar — visible from **any** window, on macOS, Windows, and
-Linux. It works with [Codex](#codex) too, and with sessions on
-[machines you reach over ssh](#remote-machines-over-ssh).
+A traffic light for your coding agents in your system tray / menu bar —
+visible from **any** window, on macOS, Windows, and Linux. It works with
+[Claude Code](https://claude.com/claude-code) and [Codex](#codex), and with
+sessions on [machines you reach over ssh](#remote-machines-over-ssh).
 
-**▶ [See the live demo →](https://claude-semaphore.vercel.app/#demo)** — watch
+*Vibe Semaphore was called claude-semaphore until version 0.5.0. See
+[Moving from claude-semaphore](#moving-from-claude-semaphore).*
+
+**▶ [See the live demo →](https://vibe-semaphore.taulantsela.com/#demo)** — watch
 the tray states animate (red beats like a heart, orange breathes).
 
-Ever give Claude a task, switch to another window, and come back hoping it's
-done — only to find it's been sitting there waiting for your permission?
-Claude Semaphore tells you at a glance:
+Ever give an agent a task, switch to another window, and come back hoping
+it's done — only to find it's been sitting there waiting for your permission?
+Vibe Semaphore tells you at a glance:
 
 | Light | Meaning |
 |-------|---------|
-| 🔴 | Claude is **waiting for your input** — a permission prompt or question is open |
+| 🔴 | An agent is **waiting for your input** — a permission prompt or question is open |
 | 🟢 | **Task finished** — come back and collect (stays green for 10 minutes) |
-| 🟠 | Claude is **working** |
-| ⚪️ | Nothing running, or no Claude sessions open |
+| 🟠 | An agent is **working** |
+| ⚪️ | Nothing running, or no sessions open |
 
 The active states animate so you can catch them from the corner of your eye:
 🔴 beats like a heart with a soft glow until you respond, 🟠 gently breathes
-while Claude works, and 🟢 / ⚪️ stay still.
+while the agent works, and 🟢 / ⚪️ stay still.
 
 Multiple sessions? The light shows the most urgent one: a session that needs
 you, then one that just finished, then one that is working, so a busy tab
@@ -45,8 +48,15 @@ ends, and **Mark finished as seen** clears it for every session at once.
 Inside Claude Code:
 
 ```
-/plugin marketplace add TaulantSela/claude-semaphore
-/plugin install semaphore@claude-semaphore
+/plugin install semaphore --marketplace TaulantSela/vibe-semaphore
+```
+
+That adds this repository as a marketplace named `vibe-semaphore` and installs
+the plugin from it. Claude Code before 2.1.275 needs two commands instead:
+
+```
+/plugin marketplace add TaulantSela/vibe-semaphore
+/plugin install semaphore@vibe-semaphore
 ```
 
 Start a new Claude Code session and the traffic light appears in your tray
@@ -59,12 +69,12 @@ The builds come from this repo's source, compiled by
 
 **Updates:** Claude Code does not update plugins from third-party
 marketplaces unless you ask it to. To get new versions automatically, run
-`/plugin`, open **Marketplaces**, select `claude-semaphore` and turn on
+`/plugin`, open **Marketplaces**, select `vibe-semaphore` and turn on
 auto-update. To update by hand instead:
 
 ```bash
-claude plugin marketplace update claude-semaphore
-claude plugin update semaphore@claude-semaphore
+claude plugin marketplace update vibe-semaphore
+claude plugin update semaphore@vibe-semaphore
 ```
 
 The tray app updates itself to match at the next session start. If a newer
@@ -85,8 +95,8 @@ in the CLI and in the VS Code extension, on macOS and Linux. One light covers
 both agents. In a terminal:
 
 ```bash
-codex plugin marketplace add TaulantSela/claude-semaphore
-codex plugin add semaphore@claude-semaphore
+codex plugin marketplace add TaulantSela/vibe-semaphore
+codex plugin add semaphore@vibe-semaphore
 ```
 
 Codex runs a plugin's hooks only once you have reviewed them: type `/hooks`
@@ -99,20 +109,23 @@ appears in the menu with its first prompt, because Codex starts a session's
 hooks then, not when the chat opens.
 
 Codex refreshes the marketplace when it starts; to update right away, run
-`codex plugin marketplace upgrade claude-semaphore`. An install made before
-this repository was renamed cannot update, because its marketplace was called
-`claude-code-semaphore`. Remove it, then install it again under the current
-name and trust the new hooks with `/hooks`:
+`codex plugin marketplace upgrade vibe-semaphore`. An install made before
+this repository was renamed cannot update, because its marketplace has the
+old name: `claude-semaphore`, or `claude-code-semaphore` before that. It
+keeps working on the version it has. To update, remove it, then install it
+again under the current name and trust the new hooks with `/hooks`:
 
 ```bash
-codex plugin remove semaphore@claude-code-semaphore
-codex plugin marketplace remove claude-code-semaphore
-codex plugin marketplace add TaulantSela/claude-semaphore
-codex plugin add semaphore@claude-semaphore
+codex plugin remove semaphore@claude-semaphore
+codex plugin marketplace remove claude-semaphore
+codex plugin marketplace add TaulantSela/vibe-semaphore
+codex plugin add semaphore@vibe-semaphore
 ```
 
-Run the first command even if the old marketplace is already gone: without
-it, the old plugin's hooks keep running beside the new ones.
+For an install from before the first rename, put `claude-code-semaphore` in
+the first two commands instead. Run the first command even if the old
+marketplace is already gone: without it, the old plugin's hooks keep running
+beside the new ones.
 
 For Codex sessions:
 
@@ -229,7 +242,7 @@ Click a session in the menu to bring it to the front:
   that runs it. The first time, VS Code asks the same about the *Codex –
   OpenAI’s coding agent* extension.
 - **Terminal and iTerm2** on macOS: the tab running the session. macOS asks
-  once whether Claude Semaphore may control the terminal.
+  once whether Vibe Semaphore may control the terminal.
 - **Any other app** on macOS: the app running the session.
 - **A remote machine's session**, in a VS Code Remote-SSH window: its chat,
   as above, or for a session in the window's integrated terminal, the window.
@@ -263,31 +276,65 @@ extension, which opens nothing and asks nothing. If the terminal's window
 was reloaded since the session started, and the machine has one window
 only, that window is the one.
 
-`claude-semaphore --status` shows where a click on each session goes, and
-`claude-semaphore --open <session id>` does what the click does.
+`vibe-semaphore --status` shows where a click on each session goes, and
+`vibe-semaphore --open <session id>` does what the click does.
+
+## Moving from claude-semaphore
+
+Vibe Semaphore was called claude-semaphore until version 0.5.0. GitHub
+forwards the old repository's address here, so existing installs still find
+it.
+
+- **Claude Code**: an install made under the old name keeps updating under
+  it, with nothing to reinstall. Auto-update, if you turned it on, brings in
+  0.5.0 by itself; by hand, run `claude plugin marketplace update
+  claude-semaphore`, then `claude plugin update semaphore@claude-semaphore`.
+  To switch to the new name anyway, first run `/plugin uninstall
+  semaphore@claude-semaphore` and `/plugin marketplace remove
+  claude-semaphore`, so that two copies don't both run.
+- **Codex**: an install made under the old name stays on 0.4.3, which keeps
+  working. To update, reinstall it under the new name, as shown
+  [above](#codex).
+- **The tray app**: the first session on 0.5.0 or later replaces it. The new
+  tray is `~/.claude/semaphore-tray/vibe-semaphore`; it stops the old one
+  and takes over its start at login. The old path keeps a two-line script
+  that starts the new tray, so a session still on an older version, such as
+  a Codex install not yet moved, starts the new tray instead of the old one.
+- A 0.4.3 install doesn't follow the renamed repository when it checks for
+  a new version, so its tray won't show **Update available** for 0.5.0.
+  Update by hand once, as above.
+- macOS may ask again whether Vibe Semaphore may control the terminal,
+  because the app's name changed.
 
 ## Uninstall
 
 ```
-/plugin uninstall semaphore@claude-semaphore
+/plugin uninstall semaphore@vibe-semaphore
 ```
+
+In Codex: `codex plugin remove semaphore@vibe-semaphore`. For an install made
+under the old name, use `semaphore@claude-semaphore` in either.
 
 Then remove the app pieces:
 
 ```bash
 # macOS
-launchctl bootout gui/$(id -u)/com.claude-semaphore 2>/dev/null
-rm -f ~/Library/LaunchAgents/com.claude-semaphore.plist
+launchctl bootout gui/$(id -u)/com.vibe-semaphore 2>/dev/null
+rm -f ~/Library/LaunchAgents/com.vibe-semaphore.plist
 rm -rf ~/.claude/semaphore-tray ~/.claude/semaphore
 
 # Linux
-rm -f ~/.config/autostart/claude-semaphore.desktop
+rm -f ~/.config/autostart/vibe-semaphore.desktop
 rm -rf ~/.claude/semaphore-tray ~/.claude/semaphore
 
 # Windows (Git Bash)
-reg.exe delete 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' /v ClaudeSemaphore /f
+reg.exe delete 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' /v VibeSemaphore /f
 rm -rf ~/.claude/semaphore-tray ~/.claude/semaphore
 ```
+
+If the tray never ran 0.5.0 or later, these pieces still have their old
+names: `com.claude-semaphore`, `claude-semaphore.desktop` and
+`ClaudeSemaphore`.
 
 ## Known quirks
 
@@ -316,8 +363,8 @@ Code in a terminal. In the VS Code extension the registry covers them.
 ## When the light looks wrong
 
 ```bash
-~/.claude/semaphore-tray/claude-semaphore --status   # what the tray sees, per session
-~/.claude/semaphore-tray/claude-semaphore --version  # which tray version is installed
+~/.claude/semaphore-tray/vibe-semaphore --status   # what the tray sees, per session
+~/.claude/semaphore-tray/vibe-semaphore --version  # which tray version is installed
 ```
 
 To trace every hook event, start Claude Code (or the Codex CLI) with
@@ -338,16 +385,16 @@ sessions starting together could leave the old tray running, so clicking a
 session did nothing), restart it:
 
 ```bash
-pkill -f "^$HOME/.claude/semaphore-tray/claude-semaphore\$"
-nohup ~/.claude/semaphore-tray/claude-semaphore >/dev/null 2>&1 &
+pkill -f "^$HOME/.claude/semaphore-tray/vibe-semaphore\$"
+nohup ~/.claude/semaphore-tray/vibe-semaphore >/dev/null 2>&1 &
 ```
 
 ## Development
 
 ```bash
 cd tray
-go build -o claude-semaphore .   # needs Go 1.22+; macOS build needs Xcode CLT
-./claude-semaphore
+go build -o vibe-semaphore .   # needs Go 1.22+; macOS build needs Xcode CLT
+./vibe-semaphore
 ```
 
 Tests:
@@ -359,7 +406,7 @@ tests/forward_test.sh        # forwarding from a machine without a screen (needs
 tests/bootstrap_test.sh      # installing, updating and restarting the tray (needs cc)
 ```
 
-`SEMAPHORE_PORT=47817 ./claude-semaphore` runs a test build beside the
+`SEMAPHORE_PORT=47817 ./vibe-semaphore` runs a test build beside the
 installed tray. To feed it from a remote machine, connect with
 `ssh -R 47817:127.0.0.1:47817` and run the hooks there with
 `SEMAPHORE_PORT=47817`.
@@ -399,4 +446,5 @@ To release, build first, then point the plugin at the build:
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Vibe Semaphore is an independent project, not affiliated
+with or endorsed by Anthropic or OpenAI.

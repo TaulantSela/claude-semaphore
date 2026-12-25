@@ -1,11 +1,12 @@
 {
   "name": "semaphore",
   "version": "0.4.3",
-  "description": "System tray / menu bar traffic light for Codex: red = Codex needs your input, orange = working, green = task finished. Visible from any window on macOS and Linux.",
+  "description": "Vibe Semaphore: a menu bar / system tray traffic light for Codex (and Claude Code): red = Codex needs your input, orange = working, green = task finished. Visible from any window on macOS and Linux.",
   "author": {
     "name": "Taulant Sela"
   },
-  "repository": "https://github.com/TaulantSela/claude-semaphore",
+  "homepage": "https://vibe-semaphore.taulantsela.com",
+  "repository": "https://github.com/TaulantSela/vibe-semaphore",
   "license": "MIT",
   "keywords": ["tray", "menubar", "status", "traffic-light", "productivity", "codex"],
   "hooks": "./hooks/codex.json"

@@ -265,7 +265,7 @@ func TestHeadlineNamesTheAgent(t *testing.T) {
 		{[]session{codex(stIdle), claude(stIdle)}, "Claude and Codex are idle  (2 sessions)"},
 		{[]session{codex(stRed), claude(stRed), claude(stIdle)}, "2 sessions need your input  (3 sessions)"},
 		{[]session{codex(stGreen)}, "Task finished"},
-		{nil, "No active Claude sessions"},
+		{nil, "No active sessions"},
 	}
 	for _, c := range cases {
 		state, n := aggregate(c.ss)

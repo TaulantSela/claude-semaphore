@@ -1,9 +1,18 @@
-# Claude Semaphore
+# Vibe Semaphore
 
-A traffic light for Claude Code in your menu bar (macOS) or system tray
-(Windows, Linux). It turns red when a session needs your input, green when a
-task has finished and orange while Claude is working. The menu lists every
-session, and clicking one brings its tab forward.
+A traffic light for your coding agents, Claude Code and Codex, in your menu
+bar (macOS) or system tray (Windows, Linux). It turns red when a session
+needs your input, green when a task has finished and orange while an agent
+is working. The menu lists every session, and clicking one brings its tab
+forward.
+
+Install it inside Claude Code:
+
+```
+/plugin install semaphore --marketplace TaulantSela/vibe-semaphore
+```
+
+Vibe Semaphore was called claude-semaphore until version 0.5.0.
 
 ## What it installs and runs
 
@@ -27,7 +36,9 @@ session, and clicking one brings its tab forward.
   agent on macOS, an autostart entry on Linux, the Run registry key on
   Windows) and starts it. GitHub Actions builds the binaries from the Go
   source in the repository's `tray/` folder. On a machine without a screen
-  it does nothing.
+  it does nothing. Where it finds a tray from before the rename, it stops
+  that tray, removes its start at login and leaves a two-line script at
+  its path that starts the new tray.
 - **The tray app** reads those state files and Claude Code's session
   registry (`~/.claude/sessions/`). It also listens on 127.0.0.1:47816, the
   port that keeps it to one copy, where it accepts small status reports from
@@ -42,4 +53,4 @@ session, and clicking one brings its tab forward.
 ## More
 
 Full documentation, uninstall steps and source:
-<https://github.com/TaulantSela/claude-semaphore>
+<https://github.com/TaulantSela/vibe-semaphore>

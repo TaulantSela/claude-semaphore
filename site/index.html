@@ -3,13 +3,13 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Claude Semaphore — a traffic light for Claude Code</title>
-<meta name="description" content="A system-tray traffic light for Claude Code, visible from any window on macOS, Windows and Linux. Red = needs you, orange = working, green = done." />
+<title>Vibe Semaphore — a traffic light for your coding agents</title>
+<meta name="description" content="A system-tray traffic light for your coding agents, Claude Code and Codex, visible from any window on macOS, Windows and Linux. Red = needs you, orange = working, green = done." />
 <link rel="icon" href="/favicon.ico" sizes="any" />
 <link rel="icon" href="/logo.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-<meta property="og:title" content="Claude Semaphore" />
-<meta property="og:description" content="A traffic light for Claude Code in your menu bar. Red = needs you, orange = working, green = done." />
+<meta property="og:title" content="Vibe Semaphore" />
+<meta property="og:description" content="A traffic light for your coding agents in your menu bar. Red = needs you, orange = working, green = done." />
 <meta property="og:type" content="website" />
 <style>
   :root{
@@ -187,25 +187,25 @@
   <div class="wrap nav-in">
     <a class="brand" href="#">
       <span class="dots"><span class="dot" style="background:var(--red)"></span><span class="dot" style="background:var(--orange)"></span><span class="dot" style="background:var(--green)"></span></span>
-      Claude Semaphore
+      Vibe Semaphore
     </a>
     <div class="nav-links">
       <a href="#demo">Demo</a>
       <a href="#how">How it works</a>
       <a href="#install">Install</a>
-      <a href="https://github.com/TaulantSela/claude-semaphore" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/TaulantSela/vibe-semaphore" target="_blank" rel="noopener">GitHub</a>
       <a class="btn cta" href="#install">Install</a>
     </div>
   </div>
 </nav>
 
 <header class="hero wrap">
-  <span class="eyebrow"><span class="live"></span> Plugin for Claude Code · macOS · Windows · Linux</span>
-  <h1><span class="g">Know when Claude<br>needs you.</span></h1>
-  <p class="sub">A traffic light in your system tray — visible from <em>any</em> window. Give Claude a task, switch away, and glance back: red means it's waiting, green means it's done.</p>
+  <span class="eyebrow"><span class="live"></span> Plugin for Claude Code &amp; Codex · macOS · Windows · Linux</span>
+  <h1><span class="g">Know when your agent<br>needs you.</span></h1>
+  <p class="sub">A traffic light in your system tray — visible from <em>any</em> window. Give Claude Code or Codex a task, switch away, and glance back: red means it's waiting, green means it's done.</p>
   <div class="hero-cta">
     <a class="btn" href="#install">Get started</a>
-    <a class="btn ghost" href="https://github.com/TaulantSela/claude-semaphore" target="_blank" rel="noopener">★ Star on GitHub</a>
+    <a class="btn ghost" href="https://github.com/TaulantSela/vibe-semaphore" target="_blank" rel="noopener">★ Star on GitHub</a>
   </div>
 
   <div class="signal-wrap">
@@ -221,10 +221,10 @@
 <section style="padding-top:24px">
   <div class="wrap">
     <div class="states">
-      <div class="state red"><div class="bulb"></div><h3>Red</h3><p>Claude is waiting for your input — a permission prompt or question is open.</p></div>
-      <div class="state orange"><div class="bulb"></div><h3>Orange</h3><p>Claude is working on your task.</p></div>
+      <div class="state red"><div class="bulb"></div><h3>Red</h3><p>An agent is waiting for your input — a permission prompt or question is open.</p></div>
+      <div class="state orange"><div class="bulb"></div><h3>Orange</h3><p>An agent is working on your task.</p></div>
       <div class="state green"><div class="bulb"></div><h3>Green</h3><p>Task finished — come back and collect your work. Stays green for 10 minutes.</p></div>
-      <div class="state white"><div class="bulb"></div><h3>White</h3><p>Nothing running, or no Claude sessions open.</p></div>
+      <div class="state white"><div class="bulb"></div><h3>White</h3><p>Nothing running, or no sessions open.</p></div>
     </div>
     <p class="note">Running several sessions? The most urgent one wins: a session that needs you, then one that just finished, then one that's working — so a busy tab can't hide a tab that's done. A count beside the dot says how many, and the menu lists every session.</p>
   </div>
@@ -235,14 +235,14 @@
     <div class="sec-head">
       <div class="kicker">Demo</div>
       <h2>See it in your menu bar</h2>
-      <p>The dot <em>moves</em> so you catch it from the corner of your eye — red beats like a heart with a soft glow until you respond, orange gently breathes while Claude works.</p>
+      <p>The dot <em>moves</em> so you catch it from the corner of your eye — red beats like a heart with a soft glow until you respond, orange gently breathes while the agent works.</p>
     </div>
     <div class="demo-stage">
       <div class="screen">
         <div class="mbar">
           <div class="mbar-l">
             <svg width="15" height="18" viewBox="0 0 384 512" role="img" aria-label="Apple"><path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z"/></svg>
-            <span class="app">Claude</span>
+            <span class="app">Terminal</span>
             <span class="mi">File</span><span class="mi">Edit</span><span class="mi">View</span>
           </div>
           <div class="mbar-r">
@@ -254,7 +254,7 @@
         </div>
         <div class="screen-body">
           <div class="win"></div>
-          <div class="screen-cap" id="demo-cap">🔴 Claude needs your input</div>
+          <div class="screen-cap" id="demo-cap">🔴 Your agent needs you</div>
         </div>
       </div>
       <p class="demo-hint">Look up at the <b>menu bar</b> — the real thing animates exactly like this, from any window.</p>
@@ -279,7 +279,7 @@
       <div class="step">
         <div class="n">01 — Hooks</div>
         <h3>Lifecycle events, captured</h3>
-        <p>The plugin's hooks fire on Claude Code events — prompt submitted, tool running, permission needed, response finished — and write one tiny state file per session to <code>~/.claude/semaphore/</code>. Where Claude Code keeps its own session registry (the VS Code extension does), the light also flips the moment a dialog opens or you answer it.</p>
+        <p>The plugin's hooks fire on Claude Code and Codex events — prompt submitted, tool running, permission needed, response finished — and write one tiny state file per session to <code>~/.claude/semaphore/</code>. Where Claude Code keeps its own session registry (the VS Code extension does), the light also flips the moment a dialog opens or you answer it.</p>
       </div>
       <div class="step">
         <div class="n">02 — Tray app</div>
@@ -295,7 +295,7 @@
   <div class="wrap">
     <div class="sec-head">
       <div class="kicker">Install</div>
-      <h2>Two commands, inside Claude Code</h2>
+      <h2>Two commands, in Claude Code or Codex</h2>
       <p>Start a new session afterwards and the light appears in your tray within seconds. First run downloads the tray app for your platform (~5&nbsp;MB) and registers it to start at login.</p>
     </div>
     <div class="install">
@@ -304,14 +304,29 @@
         <span>claude code</span>
       </div>
       <div class="code">
-        <div class="line"><span class="prompt">›</span><span class="cmd"><span class="k">/plugin</span> marketplace add TaulantSela/claude-semaphore</span></div>
-        <div class="line"><span class="prompt">›</span><span class="cmd"><span class="k">/plugin</span> install semaphore@claude-semaphore</span></div>
+        <div class="line"><span class="prompt">›</span><span class="cmd"><span class="k">/plugin</span> marketplace add TaulantSela/vibe-semaphore</span></div>
+        <div class="line"><span class="prompt">›</span><span class="cmd"><span class="k">/plugin</span> install semaphore@vibe-semaphore</span></div>
       </div>
     </div>
     <div class="copy-row">
-      <button class="copy-btn" data-copy="/plugin marketplace add TaulantSela/claude-semaphore">⧉ Copy “marketplace add”</button>
-      <button class="copy-btn" data-copy="/plugin install semaphore@claude-semaphore">⧉ Copy “install”</button>
+      <button class="copy-btn" data-copy="/plugin marketplace add TaulantSela/vibe-semaphore">⧉ Copy “marketplace add”</button>
+      <button class="copy-btn" data-copy="/plugin install semaphore@vibe-semaphore">⧉ Copy “install”</button>
     </div>
+    <div class="install" style="margin-top:28px">
+      <div class="install-head">
+        <span class="tl"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></span>
+        <span>codex · terminal</span>
+      </div>
+      <div class="code">
+        <div class="line"><span class="prompt">$</span><span class="cmd"><span class="k">codex</span> plugin marketplace add TaulantSela/vibe-semaphore</span></div>
+        <div class="line"><span class="prompt">$</span><span class="cmd"><span class="k">codex</span> plugin add semaphore@vibe-semaphore</span></div>
+      </div>
+    </div>
+    <div class="copy-row">
+      <button class="copy-btn" data-copy="codex plugin marketplace add TaulantSela/vibe-semaphore">⧉ Copy “marketplace add”</button>
+      <button class="copy-btn" data-copy="codex plugin add semaphore@vibe-semaphore">⧉ Copy “add”</button>
+    </div>
+    <p class="note">Then type <code style="font-family:var(--mono)">/hooks</code> in Codex and trust the <code style="font-family:var(--mono)">semaphore</code> hooks. Codex is supported on macOS and Linux.</p>
     <p class="note">Requires <code style="font-family:var(--mono)">curl</code> — preinstalled on macOS/Linux, and ships with Git Bash on Windows (which Claude Code already needs there).</p>
 
     <div class="platforms">
@@ -326,14 +341,15 @@
   <div class="wrap foot-in">
     <a class="brand" href="#">
       <span class="dots"><span class="dot" style="background:var(--red)"></span><span class="dot" style="background:var(--orange)"></span><span class="dot" style="background:var(--green)"></span></span>
-      Claude Semaphore
+      Vibe Semaphore
     </a>
     <div class="foot-links">
-      <a href="https://github.com/TaulantSela/claude-semaphore" target="_blank" rel="noopener">GitHub</a>
-      <a href="https://github.com/TaulantSela/claude-semaphore/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
+      <a href="https://github.com/TaulantSela/vibe-semaphore" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/TaulantSela/vibe-semaphore/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
       <a href="https://claude.com/claude-code" target="_blank" rel="noopener">Claude Code</a>
+      <a href="https://developers.openai.com/codex" target="_blank" rel="noopener">Codex</a>
     </div>
-    <div class="foot-copy">Built by <a href="https://taulantsela.com" target="_blank" rel="noopener" style="color:var(--muted)">Taulant Sela</a> · not affiliated with Anthropic</div>
+    <div class="foot-copy">Built by <a href="https://taulantsela.com" target="_blank" rel="noopener" style="color:var(--muted)">Taulant Sela</a> · not affiliated with Anthropic or OpenAI</div>
   </div>
 </footer>
 
@@ -352,7 +368,7 @@
   var red=document.getElementById('l-red'),orange=document.getElementById('l-orange'),
       green=document.getElementById('l-green'),label=document.getElementById('signal-label');
   var seq=[
-    {on:'orange',c:'#f59e0b',t:'orange — Claude is working…'},
+    {on:'orange',c:'#f59e0b',t:'orange — your agent is working…'},
     {on:'red',c:'#ef4444',t:'red — waiting for your input'},
     {on:'orange',c:'#f59e0b',t:'orange — back to work…'},
     {on:'green',c:'#22c55e',t:'green — task finished ✓'},
@@ -372,8 +388,8 @@
   // Demo menu-bar dot — cycles the states with the real tray animations
   var ddot=document.getElementById('demo-dot'),dcap=document.getElementById('demo-cap');
   var dseq=[
-    {cls:'red',cap:'🔴 Claude needs your input',col:'#ff7a7a'},
-    {cls:'orange',cap:'🟠 Claude is working…',col:'#ff8a00'},
+    {cls:'red',cap:'🔴 Your agent needs you',col:'#ff7a7a'},
+    {cls:'orange',cap:'🟠 Your agent is working…',col:'#ff8a00'},
     {cls:'green',cap:'🟢 Task finished — come collect',col:'#0ae254'},
     {cls:'idle',cap:'⚪ No active sessions',col:'#9e9e9e'}
   ];

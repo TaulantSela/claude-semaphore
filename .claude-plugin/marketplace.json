@@ -1,5 +1,6 @@
 {
-  "name": "claude-semaphore",
+  "name": "vibe-semaphore",
+  "description": "Vibe Semaphore: a traffic light for your coding agents (Claude Code and Codex) in the menu bar or system tray.",
   "owner": {
     "name": "Taulant Sela",
     "url": "https://github.com/TaulantSela"
@@ -8,7 +9,7 @@
     {
       "name": "semaphore",
       "source": "./plugin",
-      "description": "System tray / menu bar traffic light for Claude Code: red = Claude needs your input, orange = working, green = task finished."
+      "description": "Vibe Semaphore: a menu bar / system tray traffic light for your coding agents, Claude Code and Codex. Red = an agent needs your input, orange = working, green = task finished."
     }
   ]
 }

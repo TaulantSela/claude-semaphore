@@ -1,4 +1,4 @@
-module github.com/TaulantSela/claude-semaphore/tray
+module github.com/TaulantSela/vibe-semaphore/tray
 
 go 1.26.11
 

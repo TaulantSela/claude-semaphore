@@ -1,12 +1,13 @@
 {
   "name": "semaphore",
-  "displayName": "Claude Semaphore",
+  "displayName": "Vibe Semaphore",
   "version": "0.4.3",
-  "description": "System tray / menu bar traffic light for Claude Code: red = Claude needs your input, orange = working, green = task finished. Visible from any window on macOS, Windows, and Linux.",
+  "description": "A menu bar / system tray traffic light for your coding agents, Claude Code and Codex: red = an agent needs your input, orange = working, green = task finished. Visible from any window on macOS, Windows, and Linux.",
   "author": {
     "name": "Taulant Sela"
   },
-  "repository": "https://github.com/TaulantSela/claude-semaphore",
+  "homepage": "https://vibe-semaphore.taulantsela.com",
+  "repository": "https://github.com/TaulantSela/vibe-semaphore",
   "license": "MIT",
-  "keywords": ["tray", "menubar", "status", "traffic-light", "productivity"]
+  "keywords": ["tray", "menubar", "status", "traffic-light", "productivity", "agents", "codex"]
 }

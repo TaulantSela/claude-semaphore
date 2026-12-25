@@ -76,7 +76,7 @@ jobs:
             export CGO_LDFLAGS="-mmacosx-version-min=$MACOS_MIN"
           fi
           mkdir -p ../dist
-          OUT="../dist/claude-semaphore-$GOOS-$GOARCH$EXT"
+          OUT="../dist/vibe-semaphore-$GOOS-$GOARCH$EXT"
           go build -trimpath -ldflags="$LDFLAGS" -o "$OUT" .
           if [ "$GOOS" = "darwin" ]; then
             MINOS=$(otool -l "$OUT" | awk '/LC_BUILD_VERSION/ {f = 1} f && $1 == "minos" && !m {m = $2} END {print m}')
@@ -86,7 +86,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: claude-semaphore-${{ matrix.goos }}-${{ matrix.goarch }}
+          name: vibe-semaphore-${{ matrix.goos }}-${{ matrix.goarch }}
           path: dist/*
           if-no-files-found: error
 
@@ -103,7 +103,7 @@ jobs:
       # the plugin to this version; bootstrap.sh runs only builds it lists.
       - name: Checksums
         working-directory: dist
-        run: sha256sum claude-semaphore-* > SHA256SUMS && cat SHA256SUMS
+        run: sha256sum vibe-semaphore-* > SHA256SUMS && cat SHA256SUMS
 
       - name: Publish release
         uses: softprops/action-gh-release@v2

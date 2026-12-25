@@ -1,4 +1,6 @@
 dist/
+tray/vibe-semaphore
+tray/vibe-semaphore.exe
 tray/claude-semaphore
 tray/claude-semaphore.exe
 *.tmp

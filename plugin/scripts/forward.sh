@@ -1,5 +1,5 @@
 #!/bin/bash
-# claude-semaphore forwarder. A machine without a screen, such as a devbox you
+# Vibe Semaphore forwarder. A machine without a screen, such as a devbox you
 # reach over ssh, has no tray of its own: this script sends its sessions to
 # the tray on the computer you connect from. Your ssh config carries the
 # tray's port to this machine,
