@@ -231,7 +231,9 @@ bootstrap; settle
 check "a lock left by a dead run is taken over" "$(running_version)" 0.3.2
 
 echo "update check"
-mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1"; }
+# GNU stat first: it reads BSD's -f as "show the file system", and prints
+# that, free blocks included, before it fails on the format argument.
+mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
 rm -f "$TRAYDIR/.update-check" "$TRAYDIR/.latest"; : > "$FAKE_CURL_LOG"
 FAKE_LATEST=0.3.9 bootstrap
 check "records the latest release's version" "$(cat "$TRAYDIR/.latest" 2>/dev/null)" 0.3.9
